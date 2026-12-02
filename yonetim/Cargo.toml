@@ -14,3 +14,18 @@ egui_extras.workspace = true
 rfd.workspace = true
 sysinfo.workspace = true
 image.workspace = true
+
+[package.metadata.deb]
+maintainer = "Lab Kilit <volkansari40@gmail.com>"
+copyright = "2026, Lab Kilit"
+license-file = ["../LICENSE", "0"]
+depends = "$auto"
+section = "admin"
+priority = "optional"
+extended-description = """
+Lab Kilit yönetim uygulamasıdır.
+Laboratuvardaki istemcileri kilitleyebilir, açabilir, izleyebilir ve yönetebilir.
+"""
+assets = [
+    ["target/release/lab-yonetim", "/usr/bin/lab-yonetim", "755"],
+]

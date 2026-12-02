@@ -21,3 +21,18 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
+
+[package.metadata.deb]
+maintainer = "Lab Kilit <volkansari40@gmail.com>"
+copyright = "2026, Lab Kilit"
+license-file = ["../LICENSE", "0"]
+depends = "$auto"
+section = "admin"
+priority = "optional"
+extended-description = """
+Lab Kilit öğrenci bilgisayarları için arka plan istemcisidir.
+Kilit ekranı, uzaktan masaüstü izleme, dosya transferi ve uzaktan komutları destekler.
+"""
+assets = [
+    ["target/release/lab-istemci", "/usr/bin/lab-istemci", "755"],
+]
