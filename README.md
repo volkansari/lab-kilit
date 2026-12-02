@@ -1,0 +1,142 @@
+# Lab Kilit — Bilgisayar Laboratuvarı Kontrol Sistemi (Rust)
+
+Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yönetim sistemi.
+İki programdan oluşur:
+
+| Program | Nerede çalışır | Görevi |
+|---|---|---|
+| `lab-yonetim` | Öğretmen / yönetim bilgisayarı | Bilgisayarları listeler, kilitler, açar, mesaj, dosya ve komut gönderir; anahtar, duyuru, bildirim ve ayarları yönetir |
+| `lab-istemci` | Her öğrenci bilgisayarı | Arka planda çalışır; kilit ekranını gösterir, komutları uygular, dosya alır ve gönderir |
+
+## Özellikler
+
+**Yönetim paneli (araç çubuğu)**
+- **Anahtarlar:** Öğretmen şifre anahtarı veya **USB anahtar** oluşturma (USB belleğe `lab-kilit.key` yazılır), kayıtlı anahtarları listeleme ve silme. Şifreler bilgisayarlarda yalnızca **Argon2** özeti olarak saklanır.
+- **Okul Bilgileri:** Okul adı, il, ilçe, adres, telefon, faks. **Ders Saatleri** sekmesinde ders programı (otomatik oluşturucu: ilk ders, ders süresi, teneffüs, öğle arası).
+- **Duyurular:** Başlık, başlangıç tarihi ve saati, bitiş tarihi, sınıf seçimi, kısa açıklama ve metin. Duyurular kilit ekranında dönüşümlü gösterilir.
+- **Bildirimler:** Kilidi açık bilgisayarlarda açılan pencere. Boyut (800x600 / 1024x768 / tam ekran) seçilebilir. "Öğretmen onaylasın" seçeneğiyle onaylayanlar panelde listelenir.
+- **Ayarlar:**
+  - *Genel:* X dakika anahtar kullanılmazsa kapanma, günde 3 otomatik kapanma saati, açılışta kilitli başlama, ders bitiminde (teneffüste) otomatik kilitleme, USB çıkarılınca kilitleme, kilitliyken Görev Yöneticisini engelleme, öğrenciler arası dosya gönderimine izin.
+  - *Kilit Ekranı:* Mesaj, arka plan rengi, saat, ders durumu ve duyuru gösterimi (önizlemeli).
+  - *Engellenenler:* Çalışması yasaklanan programlar (ör. `steam.exe`). İstemciler bu programları 3 saniyede bir kontrol edip kapatır.
+  - *Gruplar:* Sınıflar (10-A, 11-B…). Duyuru, bildirim ve komutlar gruba hedeflenebilir.
+  - *Ağ:* IP adresi, kullanılan portlar, laboratuvar anahtarı.
+- **Hepsini Kilitle:** Tek tıkla tüm laboratuvarı kilitler.
+- **Kontrol:** Seçili bilgisayarlar, tüm çevrimiçi bilgisayarlar veya bir grup için kilitleme ve açma, mesaj gönderme, program veya web sayfası açma, kapatma, yeniden başlatma, oturum kapatma. Olay günlüğü de bu pencerededir.
+- **Uzak Masaüstü:** Kontrol penceresinde tek bir çevrimiçi bilgisayar seçildiğinde ekran görüntüsü akışı açılabilir; FPS ayarlanabilir ve pencere kapatıldığında istemcide akış durur.
+- **Transfer:** Öğretmenden öğrencilere dosya gönderimi (çoklu dosya, sürükle-bırak, ilerleme çubuğu). Öğrencilerden gelen dosyalar da burada listelenir.
+- **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata ve güç komutlarına ulaşılır. Alt çubukta grup filtresi vardır.
+
+**İstemci**
+- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders (10:00-10:40)" ya da "Teneffüs" bilgisi, duyurular ve şifre alanı.
+- Kilit şifreyle, **USB anahtar** takılarak veya yönetim panelinden açılır. 5 hatalı denemeden sonra 30 saniye bekletilir.
+- Windows'ta kilitliyken Win tuşu, Alt+Tab, Alt+F4, Alt+Esc ve Ctrl+Esc engellenir; Görev Yöneticisi kapatılır. Kilit ekranı zorla kapatılırsa ajan 2 saniye içinde yeniden açar.
+- Sunucuya ulaşılamasa da son alınan anahtarlarla çevrimdışı açılabilir.
+- **Bilgisayarlar arası dosya transferi:** `lab-istemci gonder` penceresinden başka bir öğrenciye veya öğretmene dosya gönderilir. Gelen dosyalar `~/LabKilit/Gelen` klasörüne kaydedilir ve bildirim gösterilir.
+- Sunucu, yerel ağda UDP yayınıyla **otomatik bulunur**; adres girmek gerekmez.
+
+## Derleme
+
+Gerekenler: [Rust](https://rustup.rs) 1.87 veya üzeri.
+
+```bash
+cargo build --release
+```
+
+Çıktılar `target/release/` altında oluşur: `lab-yonetim(.exe)` ve `lab-istemci(.exe)`.
+
+- **Windows:** Ek bir şey gerekmez (MSVC araç zinciri). Release derlemesinde konsol penceresi açılmaz.
+- **Linux:** Grafik arayüz için X11/Wayland ve OpenGL kütüphaneleri gerekir (masaüstü dağıtımlarında hazır gelir).
+
+## Kurulum
+
+### 1. Öğretmen bilgisayarı
+1. `lab-yonetim.exe` dosyasını çalıştırın.
+2. Güvenlik duvarında şu portlara izin verin (yönetici komut isteminde):
+   ```bat
+   netsh advfirewall firewall add rule name="LabKilit TCP" dir=in action=allow protocol=TCP localport=7877,7878
+   netsh advfirewall firewall add rule name="LabKilit UDP" dir=in action=allow protocol=UDP localport=7879
+   ```
+3. **Anahtarlar → Şifre Anahtar** bölümünden en az bir öğretmen şifresi oluşturun.
+
+### 2. Öğrenci bilgisayarları
+1. `lab-istemci.exe` dosyasını örneğin `C:\Program Files\LabKilit\` klasörüne kopyalayın.
+2. Güvenlik duvarında TCP 7880 portuna izin verin:
+   ```bat
+   netsh advfirewall firewall add rule name="LabKilit Dosya" dir=in action=allow protocol=TCP localport=7880
+   ```
+3. Oturum açılışında otomatik başlaması için `lab-istemci.exe kur` komutunu çalıştırın (kaldırmak için `lab-istemci.exe kaldir`).
+4. İsteğe bağlı ayarlar (ilk çalıştırmada bir kez verilir, sonra kaydedilir):
+   ```bat
+   lab-istemci.exe --grup 10-A
+   lab-istemci.exe --sunucu 192.168.1.10
+   ```
+   Sunucu ve istemciler farklı alt ağlardaysa `--sunucu` gerekir.
+5. **Dosya gönderme kısayolu:** Masaüstüne hedefi `"C:\Program Files\LabKilit\lab-istemci.exe" gonder` olan bir kısayol koyun. Aynı kısayolu `shell:sendto` klasörüne koyarsanız öğrenciler dosyaya sağ tıklayıp **Gönder → Lab Kilit** ile gönderebilir.
+
+### Konsol modu (grafik arayüz olmadan)
+```bash
+lab-yonetim --konsol
+> liste
+> kilitle hepsi
+> ac PC-05
+> mesaj Lütfen tahtaya bakın
+> dosya C:\odev\calisma.pdf
+> anahtar Ayşe Yılmaz 1234
+```
+
+## Ağ mimarisi
+
+```
+           UDP 7879 (keşif)
+ ┌──────────────┐ <──────────────────── ┌──────────────┐
+ │ lab-yonetim  │  TCP 7878 (komutlar)   │ lab-istemci  │──┐ kilit ekranı (ayrı süreç,
+ │ (öğretmen)   │ <────────────────────> │  (öğrenci)   │  │ kapatılırsa yeniden açılır)
+ │  TCP 7877 ◄──┼── öğrenci → öğretmen   │  TCP 7880 ◄──┼──┘ dosya alma
+ └──────────────┘    dosya               └──────────────┘
+                                            ▲       │  öğrenci ↔ öğrenci dosya
+                                            └───────┘  (TCP 7880)
+```
+
+- Mesajlar uzunluk önekli JSON çerçeveleridir (`common/src/protocol.rs`).
+- Dosya transferleri, sunucunun istemcilere dağıttığı rastgele **laboratuvar anahtarı** ile yetkilendirilir. Anahtarı bilmeyen bir bilgisayar dosya gönderemez. Dosya adları temizlenir (dizin geçişi engellenir), aynı adlı dosyanın üzerine yazılmaz.
+- Öğretmen şifreleri ağda hiçbir zaman düz metin dolaşmaz; yalnızca Argon2 özetleri gönderilir.
+
+## Proje yapısı
+
+```
+common/    paylaşılan kod: modeller, protokol, çerçeveleme, Argon2/SHA-256,
+           dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları
+yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
+           net.rs ağ sunucusu, state.rs kalıcı veri, console.rs konsol modu
+istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, popup.rs bildirim,
+           transfer_ui.rs dosya gönderme, platform.rs Windows/Linux işlemleri
+```
+
+Veriler: yönetim `%APPDATA%\lab-kilit\yonetim.json`, istemci `%APPDATA%\lab-kilit\istemci.json`.
+Bu konum `LABKILIT_DATA` ortam değişkeniyle değiştirilebilir.
+
+## Güvenlik notları (önemli)
+
+Bu yazılım kullanıcı oturumunda çalışan bir **sınıf yönetim aracıdır**; bir güvenlik ürünü değildir.
+- Öğrenci hesapları **standart kullanıcı** olmalıdır. Yönetici yetkisi olan bir öğrenci ajanı kapatabilir.
+- Ctrl+Alt+Del hiçbir uygulama tarafından engellenemez. Bu yüzden kilitliyken Görev Yöneticisi kapatılır ve kilit ekranı kapatılırsa ajan onu hemen yeniden açar.
+- İstemci yapılandırma dosyası öğrencinin yazabildiği bir yerdeyse değiştirilebilir. Okul ortamında `LABKILIT_DATA` değişkenini, yalnızca yöneticinin yazabildiği bir klasöre (ör. `C:\ProgramData\LabKilit`) yönlendirin.
+- Ağ trafiği şifrelenmez (yerel okul ağı için tasarlanmıştır). Şifreler ağda dolaşmaz, ancak laboratuvar anahtarı açık gönderilir.
+- **Mobil Anahtar** (ekran görüntüsündeki QR ile açma), Yoklama ve Güncelleme modülleri bu sürümde yoktur.
+
+## Test durumu
+
+Linux'ta (Xvfb sanal ekran) uçtan uca test edilenler:
+- Ağda otomatik sunucu keşfi
+- Kilitleme, şifreyle kilit açma, yanlış şifre uyarısı
+- Kilit ekranı kapatılınca yeniden açılması
+- Kilitliyken ve açıkken mesaj
+- Onaylı bildirim ve onayın panele ulaşması
+- Öğretmen → öğrenci ve öğrenci → öğretmen dosya transferi (bayt bayt doğrulandı)
+- Engellenen programın kapatılması
+- Panelden seçip kilit açma
+
+`cargo test` birim testleri: şifre özetleri, dosya transferi ve yetkilendirme, dosya adı temizleme, ders saati hesapları.
+
+Windows'a özgü kod (klavye kancası, Görev Yöneticisi, `shutdown`, kayıt defteri) tip denetiminden geçti, ancak gerçek bir Windows makinesinde çalıştırılmadı. Okulda yaygınlaştırmadan önce bir bilgisayarda deneyin.

@@ -1,0 +1,27 @@
+//! Lab Kilit - yönetim paneli ve istemciler arasında paylaşılan kod:
+//! veri modelleri, ağ protokolü, çerçeveleme, şifreleme yardımcıları,
+//! dosya transferi ve sunucu keşfi.
+
+pub mod crypto;
+pub mod discovery;
+pub mod models;
+pub mod net;
+pub mod protocol;
+pub mod transfer;
+pub mod util;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Yönetim panelinin istemci bağlantılarını dinlediği TCP portu.
+pub const SERVER_PORT: u16 = 7878;
+/// Sunucu keşfi için UDP yayın portu.
+pub const DISCOVERY_PORT: u16 = 7879;
+/// İstemcilerin dosya kabul ettiği TCP portu.
+pub const CLIENT_FILE_PORT: u16 = 7880;
+/// Yönetim (öğretmen) bilgisayarının dosya kabul ettiği TCP portu.
+pub const SERVER_FILE_PORT: u16 = 7877;
+/// İstemci ajanının yalnızca 127.0.0.1 üzerinde açtığı yerel kontrol portu.
+pub const LOCAL_CTRL_PORT: u16 = 7881;
+
+/// USB anahtar dosyasının adı (USB belleğin kök dizininde durur).
+pub const USB_KEY_FILE: &str = "lab-kilit.key";

@@ -1,0 +1,56 @@
+//! Ajan ile alt süreçler (kilit ekranı, bildirim penceresi, dosya gönderme penceresi)
+//! arasındaki mesajlar.
+
+use lab_common::models::*;
+use serde::{Deserialize, Serialize};
+
+/// Kilit ekranında gösterilecek her şey.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LockScreenData {
+    pub school: SchoolInfo,
+    pub lessons: Vec<Lesson>,
+    pub announcements: Vec<Announcement>,
+    pub settings: Settings,
+    pub keys: Vec<KeyEntry>,
+    pub hostname: String,
+    pub group: String,
+    pub connected: bool,
+}
+
+/// Ajan -> kilit ekranı (stdin üzerinden JSON satırları)
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum LockIn {
+    State(Box<LockScreenData>),
+    AdminMessage { title: String, body: String },
+}
+
+/// Kilit ekranı -> ajan (stdout üzerinden JSON satırları)
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum LockOut {
+    Unlocked { teacher: String },
+}
+
+/// Bildirim / mesaj penceresi verisi (stdin üzerinden JSON).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PopupData {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub size: Option<PopupSize>,
+    pub require_approval: bool,
+}
+
+/// Dosya gönderme penceresi -> ajan (127.0.0.1 yerel kontrol portu)
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum CtrlReq {
+    Peers,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CtrlResp {
+    pub hostname: String,
+    pub secret: String,
+    pub peers: Vec<PeerInfo>,
+    pub connected: bool,
+    pub allow_peer_transfer: bool,
+}

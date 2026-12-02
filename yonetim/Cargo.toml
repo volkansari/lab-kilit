@@ -1,0 +1,16 @@
+[package]
+name = "lab-yonetim"
+version.workspace = true
+edition.workspace = true
+description = "Lab Kilit - Bilgisayar laboratuvarı yönetim paneli"
+
+[dependencies]
+lab-common.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+eframe.workspace = true
+egui_extras.workspace = true
+rfd.workspace = true
+sysinfo.workspace = true
+image.workspace = true

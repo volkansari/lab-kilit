@@ -1,0 +1,343 @@
+//! Tam ekran kilit ekranı. Ajan tarafından ayrı bir süreç olarak başlatılır;
+//! durum bilgisini stdin'den alır, kilit açılınca stdout'a yazar.
+
+use std::io::{self, BufRead, Write};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::Local;
+use eframe::egui::{self, vec2, Align2, Color32, FontId, RichText};
+use lab_common::crypto::find_password_key;
+use lab_common::models::KeyKind;
+use lab_common::util::{lesson_status, now_min, tr_date};
+
+use crate::ipc::{LockIn, LockOut, LockScreenData};
+
+#[derive(Default)]
+struct Incoming {
+    data: Option<LockScreenData>,
+    admin_msg: Option<(String, String)>,
+    stdin_closed: bool,
+}
+
+struct LockApp {
+    sh: Arc<Mutex<Incoming>>,
+    password: String,
+    error: Option<String>,
+    fails: u32,
+    cooldown_until: Option<Instant>,
+    unlocked_at: Option<Instant>,
+    last_focus: Instant,
+    ann_index: usize,
+    ann_switch: Instant,
+}
+
+pub fn run() {
+    #[cfg(windows)]
+    crate::platform::kbhook::install();
+
+    let sh = Arc::new(Mutex::new(Incoming::default()));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Lab Kilit")
+            .with_fullscreen(true)
+            .with_decorations(false)
+            .with_always_on_top()
+            .with_taskbar(false),
+        ..Default::default()
+    };
+    let sh2 = sh.clone();
+    let res = eframe::run_native(
+        "Lab Kilit",
+        options,
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::light());
+            let ctx = cc.egui_ctx.clone();
+            let sh3 = sh2.clone();
+            std::thread::spawn(move || {
+                let stdin = io::stdin();
+                for line in stdin.lock().lines() {
+                    let Ok(line) = line else { break };
+                    match serde_json::from_str::<LockIn>(&line) {
+                        Ok(LockIn::State(d)) => sh3.lock().unwrap().data = Some(*d),
+                        Ok(LockIn::AdminMessage { title, body }) => sh3.lock().unwrap().admin_msg = Some((title, body)),
+                        Err(_) => {}
+                    }
+                    ctx.request_repaint();
+                }
+                sh3.lock().unwrap().stdin_closed = true;
+                ctx.request_repaint();
+            });
+            Ok(Box::new(LockApp {
+                sh: sh2,
+                password: String::new(),
+                error: None,
+                fails: 0,
+                cooldown_until: None,
+                unlocked_at: None,
+                last_focus: Instant::now(),
+                ann_index: 0,
+                ann_switch: Instant::now(),
+            }))
+        }),
+    );
+    if let Err(e) = res {
+        eprintln!("Kilit ekranı açılamadı: {e}");
+    }
+}
+
+impl LockApp {
+    fn try_unlock(&mut self, data: &LockScreenData) {
+        if self.password.is_empty() {
+            return;
+        }
+        match find_password_key(&data.keys, &self.password) {
+            Some(k) => {
+                let line = serde_json::to_string(&LockOut::Unlocked { teacher: k.teacher.clone() }).unwrap_or_default();
+                let mut out = io::stdout();
+                let _ = writeln!(out, "{line}");
+                let _ = out.flush();
+                self.unlocked_at = Some(Instant::now());
+                self.error = None;
+            }
+            None => {
+                self.fails += 1;
+                if self.fails >= 5 {
+                    self.cooldown_until = Some(Instant::now() + Duration::from_secs(30));
+                    self.fails = 0;
+                    self.error = Some("Çok fazla hatalı deneme. 30 saniye bekleyin.".into());
+                } else {
+                    self.error = Some("Hatalı şifre!".into());
+                }
+            }
+        }
+        self.password.clear();
+    }
+}
+
+impl eframe::App for LockApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.request_repaint_after(Duration::from_millis(500));
+        let (data, admin, closed) = {
+            let s = self.sh.lock().unwrap();
+            (s.data.clone(), s.admin_msg.clone(), s.stdin_closed)
+        };
+        let d = data.unwrap_or_default();
+        let has_password_keys = d.keys.iter().any(|k| matches!(k.kind, KeyKind::Password { .. }));
+        let has_usb_keys = d.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. }));
+
+        // Ajan yoksa ve açacak anahtar da yoksa ekranda kalmanın anlamı yok.
+        let may_close = self.unlocked_at.is_some() && (closed || self.unlocked_at.is_some_and(|t| t.elapsed() > Duration::from_secs(5)))
+            || (closed && d.keys.is_empty());
+        if may_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if self.unlocked_at.is_none() && self.last_focus.elapsed() > Duration::from_secs(2) {
+            self.last_focus = Instant::now();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            // Pencere yöneticisi tam ekranı uygulamadıysa pencereyi monitör boyutuna zorla.
+            if let Some(mon) = ctx.input(|i| i.viewport().monitor_size) {
+                let cur = ctx.screen_rect().size();
+                if cur.x + 1.0 < mon.x || cur.y + 1.0 < mon.y {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(0.0, 0.0)));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(mon));
+                }
+            }
+        }
+        if self.cooldown_until.is_some_and(|t| Instant::now() >= t) {
+            self.cooldown_until = None;
+            self.error = None;
+        }
+
+        let s = &d.settings;
+        let [r, g, b] = s.lock_bg;
+        let bg = Color32::from_rgb(r, g, b);
+        let light = Color32::from_rgb(220, 230, 245);
+        let screen = ctx.screen_rect();
+
+        egui::CentralPanel::default().frame(egui::Frame::default().fill(bg)).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let p = ui.painter();
+            // Dekoratif ışık halkaları
+            let tint = |k: f32| {
+                let m = |c: u8| (c as f32 + (255.0 - c as f32) * k) as u8;
+                Color32::from_rgb(m(r), m(g), m(b))
+            };
+            p.circle_filled(rect.left_top() + vec2(rect.width() * 0.12, rect.height() * 0.85), 260.0, tint(0.035));
+            p.circle_filled(rect.right_top() + vec2(-rect.width() * 0.1, rect.height() * 0.15), 200.0, tint(0.05));
+
+            ui.vertical_centered(|ui| {
+                ui.add_space(rect.height() * 0.05);
+                let name = if d.school.name.is_empty() { "Lab Kilit".to_string() } else { d.school.name.clone() };
+                ui.label(RichText::new(name).size(30.0).strong().color(Color32::WHITE));
+                let place = [d.school.il.as_str(), d.school.ilce.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" / ");
+                if !place.is_empty() {
+                    ui.label(RichText::new(place).size(16.0).color(light));
+                }
+                if s.show_clock {
+                    let now = Local::now();
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(now.format("%H:%M:%S").to_string()).size(84.0).color(Color32::WHITE));
+                    ui.label(RichText::new(tr_date(now.date_naive())).size(22.0).color(light));
+                }
+                if s.show_lesson_status {
+                    let st = lesson_status(&d.lessons, now_min()).text();
+                    if !st.is_empty() {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(st).size(20.0).color(Color32::from_rgb(255, 214, 102)));
+                    }
+                }
+            });
+
+            let footer = format!(
+                "{}{}   •   {}",
+                d.hostname,
+                if d.group.is_empty() { String::new() } else { format!("  •  {}", d.group) },
+                if d.connected { "Sunucuya bağlı" } else { "Sunucu bağlantısı yok" }
+            );
+            let dot = if d.connected { Color32::from_rgb(80, 210, 120) } else { Color32::from_rgb(240, 90, 90) };
+            ui.painter().circle_filled(rect.left_bottom() + vec2(20.0, -14.0), 5.0, dot);
+            ui.painter().text(rect.left_bottom() + vec2(32.0, -14.0), Align2::LEFT_CENTER, footer, FontId::proportional(13.0), light);
+            ui.painter().text(rect.right_bottom() + vec2(-16.0, -14.0), Align2::RIGHT_CENTER, "Lab Kilit", FontId::proportional(13.0), light);
+        });
+
+        // Duyurular
+        let now = Local::now().naive_local();
+        let anns: Vec<_> = if s.show_announcements { d.announcements.iter().filter(|a| a.is_active(now)).cloned().collect() } else { Vec::new() };
+        if self.ann_switch.elapsed() > Duration::from_secs(10) {
+            self.ann_switch = Instant::now();
+            self.ann_index += 1;
+        }
+        let wide = screen.width() >= 1000.0;
+        let card_y = if s.show_clock { 120.0 } else { 40.0 };
+        let lock_offset = if anns.is_empty() || !wide { vec2(0.0, card_y) } else { vec2(-230.0, card_y) };
+
+        // Kilit kartı
+        egui::Area::new(egui::Id::new("lock_card"))
+            .anchor(Align2::CENTER_CENTER, lock_offset)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::default()
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 245))
+                    .corner_radius(14.0)
+                    .inner_margin(24.0)
+                    .shadow(ui.style().visuals.popup_shadow)
+                    .show(ui, |ui| {
+                        ui.set_width(380.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new("🔒").size(44.0).color(bg));
+                            ui.label(RichText::new("Bu bilgisayar kilitli").size(22.0).strong().color(Color32::from_gray(30)));
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(&s.lock_message).size(14.0).color(Color32::from_gray(90)));
+                            ui.add_space(14.0);
+                            if self.unlocked_at.is_some() {
+                                ui.label(RichText::new("✔ Kilit açılıyor…").size(18.0).color(Color32::from_rgb(30, 140, 60)));
+                            } else if !has_password_keys {
+                                ui.label(
+                                    RichText::new(if has_usb_keys {
+                                        "Kilidi açmak için öğretmen USB anahtarını takın."
+                                    } else {
+                                        "Kayıtlı öğretmen anahtarı yok.\nKilit yönetim panelinden açılabilir."
+                                    })
+                                    .size(15.0)
+                                    .color(Color32::from_gray(60)),
+                                );
+                            } else {
+                                let waiting = self.cooldown_until.map(|t| t.saturating_duration_since(Instant::now()).as_secs());
+                                let te = ui.add_enabled(
+                                    waiting.is_none(),
+                                    egui::TextEdit::singleline(&mut self.password)
+                                        .password(true)
+                                        .hint_text("Öğretmen şifresi")
+                                        .font(FontId::proportional(20.0))
+                                        .horizontal_align(egui::Align::Center)
+                                        .desired_width(300.0),
+                                );
+                                // Enter her zaman şifreyi gönderir (odak durumundan bağımsız).
+                                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if waiting.is_none() && !te.has_focus() && admin.is_none() {
+                                    te.request_focus();
+                                }
+                                ui.add_space(8.0);
+                                let btn = ui.add_enabled(
+                                    waiting.is_none(),
+                                    egui::Button::new(RichText::new("Kilidi Aç").size(17.0).color(Color32::WHITE))
+                                        .fill(bg)
+                                        .min_size(vec2(300.0, 38.0)),
+                                );
+                                if (enter || btn.clicked()) && waiting.is_none() {
+                                    self.try_unlock(&d);
+                                }
+                                if let Some(w) = waiting {
+                                    ui.colored_label(Color32::from_rgb(190, 40, 40), format!("Çok fazla hatalı deneme. {w} sn bekleyin."));
+                                } else if let Some(e) = &self.error {
+                                    ui.colored_label(Color32::from_rgb(190, 40, 40), e);
+                                }
+                                if has_usb_keys {
+                                    ui.add_space(4.0);
+                                    ui.label(RichText::new("veya öğretmen USB anahtarını takın").size(12.0).color(Color32::GRAY));
+                                }
+                            }
+                        });
+                    });
+            });
+
+        // Duyuru kartı
+        if !anns.is_empty() {
+            let a = &anns[self.ann_index % anns.len()];
+            let (anchor, offset) = if wide { (Align2::CENTER_CENTER, vec2(230.0, card_y)) } else { (Align2::CENTER_BOTTOM, vec2(0.0, -40.0)) };
+            egui::Area::new(egui::Id::new("ann_card")).anchor(anchor, offset).order(egui::Order::Foreground).show(ctx, |ui| {
+                egui::Frame::default()
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 235))
+                    .corner_radius(14.0)
+                    .inner_margin(20.0)
+                    .show(ui, |ui| {
+                        ui.set_width(400.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("📰 Duyurular").size(15.0).strong().color(bg));
+                            if anns.len() > 1 {
+                                ui.label(RichText::new(format!("({}/{})", self.ann_index % anns.len() + 1, anns.len())).color(Color32::GRAY));
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new(&a.title).size(19.0).strong().color(Color32::from_gray(25)));
+                        if !a.summary.is_empty() {
+                            ui.label(RichText::new(&a.summary).size(14.0).italics().color(Color32::from_gray(80)));
+                        }
+                        if !a.body.is_empty() {
+                            ui.add_space(4.0);
+                            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                                ui.label(RichText::new(&a.body).size(15.0).color(Color32::from_gray(40)));
+                            });
+                        }
+                    });
+            });
+        }
+
+        // Öğretmen mesajı
+        if let Some((title, body)) = admin {
+            egui::Area::new(egui::Id::new("admin_msg"))
+                .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -48.0))
+                .order(egui::Order::Tooltip)
+                .show(ctx, |ui| {
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(255, 243, 196))
+                        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(220, 180, 60)))
+                        .corner_radius(10.0)
+                        .inner_margin(16.0)
+                        .show(ui, |ui| {
+                            ui.set_max_width(600.0);
+                            ui.label(RichText::new(format!("✉ {title}")).size(18.0).strong().color(Color32::from_gray(30)));
+                            ui.label(RichText::new(body).size(16.0).color(Color32::from_gray(30)));
+                            ui.add_space(6.0);
+                            if ui.add(egui::Button::new(RichText::new("Tamam").size(15.0)).min_size(vec2(100.0, 30.0))).clicked() {
+                                self.sh.lock().unwrap().admin_msg = None;
+                            }
+                        });
+                });
+        }
+    }
+}

@@ -1,0 +1,272 @@
+use chrono::{NaiveDate, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+
+/// Okul bilgileri (kilit ekranında gösterilir).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SchoolInfo {
+    pub name: String,
+    pub il: String,
+    pub ilce: String,
+    pub adres: String,
+    pub telefon: String,
+    pub faks: String,
+}
+
+/// Bir ders saati. Değerler gece yarısından itibaren dakika cinsindendir.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Lesson {
+    pub start_min: u32,
+    pub end_min: u32,
+}
+
+impl Lesson {
+    pub fn new(start_min: u32, end_min: u32) -> Self {
+        Self { start_min, end_min }
+    }
+}
+
+/// Varsayılan ders programı: 08:30'da başlayan 8 ders, 40 dk ders, 10 dk teneffüs,
+/// 4. dersten sonra 40 dk öğle arası.
+pub fn default_lessons() -> Vec<Lesson> {
+    generate_lessons(8 * 60 + 30, 40, 10, 8, Some(4), 40)
+}
+
+pub fn generate_lessons(
+    first_start: u32,
+    lesson_len: u32,
+    break_len: u32,
+    count: u32,
+    lunch_after: Option<u32>,
+    lunch_len: u32,
+) -> Vec<Lesson> {
+    let mut v = Vec::new();
+    let mut t = first_start;
+    for i in 1..=count {
+        let end = t + lesson_len;
+        if end >= 24 * 60 {
+            break;
+        }
+        v.push(Lesson::new(t, end));
+        t = end
+            + if lunch_after == Some(i) {
+                lunch_len
+            } else {
+                break_len
+            };
+    }
+    v
+}
+
+/// Kilit ekranında gösterilen duyuru.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Announcement {
+    pub id: u64,
+    pub title: String,
+    pub summary: String,
+    pub body: String,
+    pub start: NaiveDateTime,
+    pub end: NaiveDate,
+    /// Boş ise tüm sınıflar/gruplar.
+    pub groups: Vec<String>,
+}
+
+impl Announcement {
+    pub fn is_active(&self, now: NaiveDateTime) -> bool {
+        now >= self.start && now.date() <= self.end
+    }
+    pub fn is_expired(&self, now: NaiveDateTime) -> bool {
+        now.date() > self.end
+    }
+    pub fn targets(&self, group: &str) -> bool {
+        targets(&self.groups, group)
+    }
+}
+
+pub fn targets(groups: &[String], group: &str) -> bool {
+    groups.is_empty() || groups.iter().any(|g| g.eq_ignore_ascii_case(group))
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum PopupSize {
+    #[default]
+    Small,
+    Medium,
+    Full,
+}
+
+impl PopupSize {
+    pub const ALL: [PopupSize; 3] = [PopupSize::Small, PopupSize::Medium, PopupSize::Full];
+    pub fn label(&self) -> &'static str {
+        match self {
+            PopupSize::Small => "Küçük (800x600)",
+            PopupSize::Medium => "Orta (1024x768)",
+            PopupSize::Full => "Tam ekran",
+        }
+    }
+    pub fn dims(&self) -> Option<[f32; 2]> {
+        match self {
+            PopupSize::Small => Some([800.0, 600.0]),
+            PopupSize::Medium => Some([1024.0, 768.0]),
+            PopupSize::Full => None,
+        }
+    }
+}
+
+/// Kilit açıkken öğrenci ekranında açılan bildirim penceresi.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Notification {
+    pub id: u64,
+    pub title: String,
+    pub body: String,
+    pub end: NaiveDate,
+    pub size: PopupSize,
+    /// Öğretmen "okudum/onaylıyorum" düğmesine basmalı ve onay sunucuya bildirilir.
+    pub require_approval: bool,
+    pub groups: Vec<String>,
+}
+
+impl Notification {
+    pub fn is_active(&self, today: NaiveDate) -> bool {
+        today <= self.end
+    }
+    pub fn targets(&self, group: &str) -> bool {
+        targets(&self.groups, group)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum IdleAction {
+    #[default]
+    KeepRunning,
+    Shutdown,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ShutdownTime {
+    pub enabled: bool,
+    pub hour: u32,
+    pub minute: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    /// Kilitli durumda bu kadar dakika anahtar kullanılmazsa `idle_action` uygulanır.
+    pub idle_minutes: u32,
+    pub idle_action: IdleAction,
+    /// Günlük otomatik kapanma saatleri.
+    pub shutdown_times: Vec<ShutdownTime>,
+    /// Bilgisayar açıldığında (istemci başladığında) kilitli başlasın.
+    pub lock_on_start: bool,
+    /// Her ders bitiminde (teneffüste) kilitlensin.
+    pub lock_at_lesson_end: bool,
+    /// USB anahtarla açıldıysa, USB çıkarılınca tekrar kilitlensin.
+    pub lock_on_usb_removal: bool,
+    /// Kilitliyken Görev Yöneticisi engellensin (Windows).
+    pub disable_task_manager: bool,
+    /// Öğrenciler kendi aralarında dosya gönderebilsin.
+    pub allow_peer_transfer: bool,
+    /// Kilit ekranı ayarları.
+    pub lock_message: String,
+    pub lock_bg: [u8; 3],
+    pub show_clock: bool,
+    pub show_announcements: bool,
+    pub show_lesson_status: bool,
+    /// Çalışması engellenen programlar (ör. "steam.exe").
+    pub blocked_processes: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            idle_minutes: 20,
+            idle_action: IdleAction::KeepRunning,
+            shutdown_times: vec![
+                ShutdownTime { enabled: true, hour: 17, minute: 30 },
+                ShutdownTime { enabled: false, hour: 17, minute: 30 },
+                ShutdownTime { enabled: false, hour: 17, minute: 30 },
+            ],
+            lock_on_start: true,
+            lock_at_lesson_end: false,
+            lock_on_usb_removal: true,
+            disable_task_manager: true,
+            allow_peer_transfer: true,
+            lock_message: "Bu bilgisayar kilitlidir. Kullanmak için öğretmen şifresini girin veya USB anahtarı takın.".into(),
+            lock_bg: [18, 52, 96],
+            show_clock: true,
+            show_announcements: true,
+            show_lesson_status: true,
+            blocked_processes: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum KeyKind {
+    /// Argon2 PHC biçiminde şifre özeti.
+    Password { hash: String },
+    /// USB bellekteki anahtar dosyasının içeriğinin SHA-256 özeti.
+    Usb { token_hash: String, disk: String },
+}
+
+/// Bir öğretmen anahtarı. Düz şifre hiçbir yerde saklanmaz.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct KeyEntry {
+    pub id: u64,
+    pub teacher: String,
+    pub kind: KeyKind,
+    pub created: NaiveDateTime,
+}
+
+impl KeyEntry {
+    pub fn kind_label(&self) -> String {
+        match &self.kind {
+            KeyKind::Password { .. } => "Şifre".into(),
+            KeyKind::Usb { disk, .. } => format!("USB ({disk})"),
+        }
+    }
+}
+
+/// Sunucunun bir istemciye gönderdiği yapılandırma paketi.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClientBundle {
+    pub school: SchoolInfo,
+    pub lessons: Vec<Lesson>,
+    pub announcements: Vec<Announcement>,
+    pub notifications: Vec<Notification>,
+    pub settings: Settings,
+    pub keys: Vec<KeyEntry>,
+    pub lab_secret: String,
+    pub group: String,
+}
+
+/// Dosya gönderilebilecek bir bilgisayar.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PeerInfo {
+    pub id: String,
+    pub name: String,
+    /// "ip:port". Öğretmen bilgisayarı için "SERVER:port" gönderilir;
+    /// istemci bunu bağlı olduğu sunucu adresiyle değiştirir.
+    pub addr: String,
+    pub group: String,
+    pub is_teacher: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PowerAction {
+    Shutdown,
+    Restart,
+    Logoff,
+}
+
+impl PowerAction {
+    pub fn label(&self) -> &'static str {
+        match self {
+            PowerAction::Shutdown => "Kapat",
+            PowerAction::Restart => "Yeniden Başlat",
+            PowerAction::Logoff => "Oturumu Kapat",
+        }
+    }
+}

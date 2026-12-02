@@ -1,0 +1,46 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+//! Lab Kilit - Yönetim paneli (öğretmen bilgisayarı)
+
+mod app;
+mod console;
+mod net;
+mod state;
+mod widgets;
+mod win_announce;
+mod win_control;
+mod win_desktop;
+mod win_keys;
+mod win_notify;
+mod win_school;
+mod win_settings;
+mod win_transfer;
+
+use eframe::egui;
+
+fn main() {
+    let shared = state::Shared::load();
+
+    if std::env::args().any(|a| a == "--konsol" || a == "--headless") {
+        state::lock(&shared).echo_log = true;
+        net::start(shared.clone());
+        console::run(shared);
+        return;
+    }
+
+    net::start(shared.clone());
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Lab Kilit - Yönetim")
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([900.0, 560.0]),
+        ..Default::default()
+    };
+    if let Err(e) = eframe::run_native(
+        "Lab Kilit - Yönetim",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, shared)))),
+    ) {
+        eprintln!("Arayüz başlatılamadı: {e}");
+        eprintln!("Grafik arayüz olmadan çalıştırmak için: lab-yonetim --konsol");
+    }
+}
