@@ -12,10 +12,10 @@ chrono.workspace = true
 eframe.workspace = true
 rfd.workspace = true
 sysinfo.workspace = true
-screenshots = "0.8"
 png.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+screenshots = "0.8"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",

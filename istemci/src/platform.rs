@@ -17,6 +17,7 @@ pub fn os_name() -> String {
 }
 
 /// Birincil ekranı PNG olarak yakalar.
+#[cfg(windows)]
 pub fn capture_screen_png() -> Option<(u32, u32, Vec<u8>)> {
     use screenshots::Screen;
     use std::io::Cursor;
@@ -35,6 +36,11 @@ pub fn capture_screen_png() -> Option<(u32, u32, Vec<u8>)> {
     }
     let png = png.into_inner();
     Some((width, height, png))
+}
+
+#[cfg(not(windows))]
+pub fn capture_screen_png() -> Option<(u32, u32, Vec<u8>)> {
+    None
 }
 
 #[cfg(windows)]
