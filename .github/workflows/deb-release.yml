@@ -1,4 +1,4 @@
-name: Build and publish Debian packages
+name: Build and publish Windows, Linux, and Debian
 
 on:
   push:
@@ -15,8 +15,37 @@ permissions:
   contents: write
 
 jobs:
+  build-windows:
+    name: Build Windows x64 binaries
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binaries
+        run: cargo build --release --workspace
+
+      - name: Create Windows package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/lab-istemci.exe dist/
+          Copy-Item target/release/lab-yonetim.exe dist/
+          Compress-Archive -Path dist/lab-istemci.exe,dist/lab-yonetim.exe -DestinationPath dist/lab-kilit-windows-x64.zip
+          Get-FileHash dist/lab-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content dist/SHA256SUMS.txt
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-windows-x64
+          path: dist/*
+
   build-deb:
-    name: Build amd64 .deb packages
+    name: Build Linux amd64 binaries and Debian packages
     runs-on: ubuntu-24.04
 
     steps:
@@ -47,7 +76,11 @@ jobs:
           cargo deb -p lab-yonetim --no-build
           mkdir -p dist
           cp target/debian/*.deb dist/
+          mkdir -p dist/lab-kilit-linux-amd64
+          cp target/release/lab-istemci target/release/lab-yonetim dist/lab-kilit-linux-amd64/
+          tar -C dist -czf dist/lab-kilit-linux-amd64.tar.gz lab-kilit-linux-amd64
           sha256sum dist/*.deb > dist/SHA256SUMS.txt
+          sha256sum dist/lab-kilit-linux-amd64.tar.gz >> dist/SHA256SUMS.txt
           ls -lh dist
 
       - name: Upload package artifacts
@@ -56,10 +89,31 @@ jobs:
           name: lab-kilit-deb-amd64
           path: dist/*
 
+  publish:
+    name: Publish GitHub Release assets
+    needs: [build-windows, build-deb]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-windows-x64
+          path: release/windows
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-deb-amd64
+          path: release/linux
+
       - name: Publish packages to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Linux AMD64 Debian packages"
-          gh release upload "$TAG" dist/*.deb dist/SHA256SUMS.txt --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64, Linux AMD64 and Debian packages"
+          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.tar.gz release/linux/SHA256SUMS.txt --clobber
