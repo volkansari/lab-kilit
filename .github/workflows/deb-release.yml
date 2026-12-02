@@ -39,7 +39,7 @@ jobs:
           Get-FileHash dist/lab-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content dist/SHA256SUMS.txt
           $zipHash = Get-FileHash dist/lab-kilit-windows-x64.zip -Algorithm SHA256
           "$($zipHash.Hash.ToLower())  lab-kilit-windows-x64.zip" | Add-Content dist/SHA256SUMS.txt
-          Rename-Item dist/SHA256SUMS.txt dist/WINDOWS-SHA256SUMS.txt
+          Move-Item -Path dist/SHA256SUMS.txt -Destination dist/WINDOWS-SHA256SUMS.txt -Force
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
