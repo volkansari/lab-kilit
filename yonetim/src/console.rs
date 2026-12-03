@@ -4,9 +4,9 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use chrono::Local;
-use lab_common::crypto::hash_password;
 use lab_common::models::{KeyEntry, KeyKind, PowerAction};
 use lab_common::protocol::ToClient;
+use lab_common::totp;
 
 use crate::state::{lock, Shared, SharedRef};
 
@@ -19,7 +19,7 @@ const HELP: &str = "Komutlar:
   calistir <komut>              tüm çevrimiçi bilgisayarlarda program aç
   kapat|yenidenbaslat [hepsi|ad]
   grup <ad> <grup>              bilgisayarı gruba ata
-  anahtar <öğretmen> <şifre>    şifre anahtarı ekle
+  mobil <öğretmen>              mobil anahtar (5 haneli kod) oluştur
   anahtarlar                    kayıtlı anahtarlar
   yardim | cikis";
 
@@ -87,21 +87,19 @@ pub fn run(sh: SharedRef) {
                     println!("kullanım: grup <ad> <grup>");
                 }
             }
-            "anahtar" => match rest.rsplit_once(' ') {
-                Some((teacher, pw)) if pw.chars().count() >= 4 => {
-                    let id = s.next_id();
-                    s.data.keys.push(KeyEntry {
-                        id,
-                        teacher: teacher.trim().into(),
-                        kind: KeyKind::Password { hash: hash_password(pw) },
-                        created: Local::now().naive_local(),
-                    });
-                    s.save();
-                    s.push_bundles();
-                    println!("Anahtar eklendi: {}", teacher.trim());
-                }
-                _ => println!("kullanım: anahtar <öğretmen adı> <şifre (en az 4 karakter)>"),
-            },
+            "mobil" if !rest.trim().is_empty() => {
+                let id = s.next_id();
+                let secret = totp::generate_secret();
+                s.data.keys.push(KeyEntry {
+                    id,
+                    teacher: rest.trim().into(),
+                    kind: KeyKind::Mobile { secret: secret.clone() },
+                    created: Local::now().naive_local(),
+                });
+                s.save();
+                s.push_bundles();
+                println!("Mobil anahtar: {secret}  (telefondaki uygulamaya girin)");
+            }
             "anahtarlar" => {
                 for k in &s.data.keys {
                     println!("{:<4} {:<25} {}", k.id, k.teacher, k.kind_label());

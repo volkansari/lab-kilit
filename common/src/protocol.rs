@@ -29,6 +29,8 @@ pub enum ToServer {
         png: Vec<u8>,
     },
     DesktopError(String),
+    /// Kilit ekranına girilen 5 haneli mobil kod; sunucu doğrular.
+    MobileCode { code: String },
 }
 
 /// Yönetim panelinden istemciye giden mesajlar.
@@ -46,4 +48,6 @@ pub enum ToClient {
     Ping,
     StartDesktop { fps: u8 },
     StopDesktop,
+    /// Mobil kod doğrulama sonucu. Geçerliyse `teacher` doludur ve istemci kilidi açar.
+    MobileCodeResult { ok: bool, teacher: Option<String>, message: String },
 }

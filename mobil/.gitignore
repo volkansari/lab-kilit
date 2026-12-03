@@ -1,0 +1,11 @@
+# Flutter derleme çıktıları ve platform klasörleri (CI'da `flutter create` ile üretilir)
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+pubspec.lock
+android/
+ios/
+*.iml
+.idea/

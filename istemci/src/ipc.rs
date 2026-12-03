@@ -15,6 +15,8 @@ pub struct LockScreenData {
     pub hostname: String,
     pub group: String,
     pub connected: bool,
+    /// Mobil kodla açma kullanılabilir (sunucuda mobil anahtar var).
+    pub mobile_unlock: bool,
 }
 
 /// Ajan -> kilit ekranı (stdin üzerinden JSON satırları)
@@ -22,12 +24,15 @@ pub struct LockScreenData {
 pub enum LockIn {
     State(Box<LockScreenData>),
     AdminMessage { title: String, body: String },
+    /// Mobil kod reddedildi (kabul edilirse ajan kilit ekranını kapatır).
+    CodeRejected { message: String },
 }
 
 /// Kilit ekranı -> ajan (stdout üzerinden JSON satırları)
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum LockOut {
-    Unlocked { teacher: String },
+    /// Girilen 5 haneli mobil kod; ajan sunucuya doğrulatır.
+    MobileCode { code: String },
 }
 
 /// Bildirim / mesaj penceresi verisi (stdin üzerinden JSON).

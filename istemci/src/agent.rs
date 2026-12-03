@@ -105,6 +105,7 @@ impl Agent {
             hostname: self.hostname.clone(),
             group: self.cfg.group.clone(),
             connected: self.to_server.is_some(),
+            mobile_unlock: b.mobile_unlock,
         }
     }
 
@@ -190,10 +191,18 @@ impl Agent {
 fn read_lock_ui(me: AgentRef, stdout: ChildStdout) {
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { break };
-        if let Ok(LockOut::Unlocked { teacher }) = serde_json::from_str::<LockOut>(&line) {
-            let mut a = lock(&me);
-            a.set_locked(&me, false, Some(teacher.clone()));
-            a.log(format!("Kilit açıldı: {teacher}"));
+        match serde_json::from_str::<LockOut>(&line) {
+            Ok(LockOut::MobileCode { code }) => {
+                let mut a = lock(&me);
+                if a.to_server.is_some() {
+                    a.send(ToServer::MobileCode { code });
+                } else {
+                    a.send_lock(&LockIn::CodeRejected {
+                        message: "Sunucu bağlantısı yok. Mobil kod yalnızca sunucuya bağlıyken kullanılabilir.".into(),
+                    });
+                }
+            }
+            Err(_) => {}
         }
     }
 }
@@ -415,6 +424,15 @@ fn handle(me: &AgentRef, msg: ToClient) {
         ToClient::Welcome { bundle } | ToClient::Bundle(bundle) => a.apply_bundle(bundle),
         ToClient::Lock => a.set_locked(me, true, None),
         ToClient::Unlock => a.set_locked(me, false, Some("Yönetici".into())),
+        ToClient::MobileCodeResult { ok, teacher, message } => {
+            if ok && a.locked {
+                let by = format!("{} (mobil kod)", teacher.unwrap_or_default());
+                a.set_locked(me, false, Some(by.clone()));
+                a.log(format!("Kilit açıldı: {by}"));
+            } else if !ok {
+                a.send_lock(&LockIn::CodeRejected { message });
+            }
+        }
         ToClient::Message { title, body } => {
             if a.locked {
                 a.send_lock(&LockIn::AdminMessage { title, body });

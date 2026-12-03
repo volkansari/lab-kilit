@@ -11,7 +11,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 ## Özellikler
 
 **Yönetim paneli (araç çubuğu)**
-- **Anahtarlar:** Öğretmen şifre anahtarı veya **USB anahtar** oluşturma (USB belleğe `lab-kilit.key` yazılır), kayıtlı anahtarları listeleme ve silme. Şifreler bilgisayarlarda yalnızca **Argon2** özeti olarak saklanır.
+- **Anahtarlar:** Öğretmene **mobil anahtar** (telefondaki uygulamanın 5 haneli kod ürettiği şifre) veya **USB anahtar** oluşturma (USB belleğe `lab-kilit.key` yazılır), kayıtlı anahtarları listeleme ve silme.
 - **Okul Bilgileri:** Okul adı, il, ilçe, adres, telefon, faks. **Ders Saatleri** sekmesinde ders programı (otomatik oluşturucu: ilk ders, ders süresi, teneffüs, öğle arası).
 - **Duyurular:** Başlık, başlangıç tarihi ve saati, bitiş tarihi, sınıf seçimi, kısa açıklama ve metin. Duyurular kilit ekranında dönüşümlü gösterilir.
 - **Bildirimler:** Kilidi açık bilgisayarlarda açılan pencere. Boyut (800x600 / 1024x768 / tam ekran) seçilebilir. "Öğretmen onaylasın" seçeneğiyle onaylayanlar panelde listelenir.
@@ -28,8 +28,8 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata ve güç komutlarına ulaşılır. Alt çubukta grup filtresi vardır.
 
 **İstemci**
-- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders (10:00-10:40)" ya da "Teneffüs" bilgisi, duyurular ve şifre alanı.
-- Kilit şifreyle, **USB anahtar** takılarak veya yönetim panelinden açılır. 5 hatalı denemeden sonra 30 saniye bekletilir.
+- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders (10:00-10:40)" ya da "Teneffüs" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- Kilit, öğretmenin telefonundaki **Lab Kilit Mobil** uygulamasının ürettiği **5 haneli kodla**, **USB anahtar** takılarak veya yönetim panelinden açılır. Şifreyle giriş yoktur. 5 hatalı denemeden sonra 30 saniye bekletilir; yönetim bilgisayarı da bir bilgisayardan dakikada en fazla 5 hatalı kod kabul eder.
 - Windows'ta kilitliyken Win tuşu, Alt+Tab, Alt+F4, Alt+Esc ve Ctrl+Esc engellenir; Görev Yöneticisi kapatılır. Kilit ekranı zorla kapatılırsa ajan 2 saniye içinde yeniden açar.
 - Sunucuya ulaşılamasa da son alınan anahtarlarla çevrimdışı açılabilir.
 - **Bilgisayarlar arası dosya transferi:** `lab-istemci gonder` penceresinden başka bir öğrenciye veya öğretmene dosya gönderilir. Gelen dosyalar `~/LabKilit/Gelen` klasörüne kaydedilir ve bildirim gösterilir.
@@ -101,7 +101,7 @@ sudo apt install ./lab-yonetim_*.deb   # öğretmen: uygulama menüsüne eklenir
    netsh advfirewall firewall add rule name="LabKilit TCP" dir=in action=allow protocol=TCP localport=7877,7878
    netsh advfirewall firewall add rule name="LabKilit UDP" dir=in action=allow protocol=UDP localport=7879
    ```
-3. **Anahtarlar → Şifre Anahtar** bölümünden en az bir öğretmen şifresi oluşturun.
+3. **Anahtarlar → Mobil Anahtar** bölümünden her öğretmen için bir mobil anahtar oluşturun ve öğretmenin telefonundaki uygulamaya girin (bkz. **Lab Kilit Mobil** bölümü).
 
 #### 2. Öğrenci bilgisayarları
 1. `lab-istemci.exe` dosyasını örneğin `C:\Program Files\LabKilit\` klasörüne kopyalayın.
@@ -126,7 +126,33 @@ lab-yonetim --konsol
 > ac PC-05
 > mesaj Lütfen tahtaya bakın
 > dosya C:\odev\calisma.pdf
-> anahtar Ayşe Yılmaz 1234
+> mobil Ayşe Yılmaz
+```
+
+## Lab Kilit Mobil (telefon uygulaması)
+
+Öğretmenin telefonuna kurulan Flutter uygulamasıdır (`mobil/` klasörü). Android ve iPhone için derlenir.
+
+1. Yönetim panelinde **Anahtarlar → 📱 Mobil Anahtar** bölümünde öğretmen adını yazıp **Mobil Anahtar Oluştur**'a basın. `ABCD-EFGH-JKLM-NPQR` biçiminde bir anahtar gösterilir.
+2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
+3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
+
+- Uygulama internet veya ağ bağlantısı kullanmaz; telefonun ve yönetim bilgisayarının **saati doğru** olmalıdır (±30 saniye tolerans vardır).
+- Kodu yönetim bilgisayarı doğrular. Anahtar öğrenci bilgisayarlarına gönderilmediği için öğrenciler kod üretemez.
+- Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin; kodları hemen geçersiz olur.
+- Kod algoritması: HMAC-SHA256, 30 saniyelik adım, 5 hane (`common/src/totp.rs` ve `mobil/lib/totp.dart`; iki tarafın test vektörleri aynıdır).
+
+**Kurulum dosyaları:** Her sürümde `LabKilitMobil-<sürüm>.apk` (Android) ve `LabKilitMobil-<sürüm>-unsigned.ipa` (iPhone) yayımlanır.
+- **Android:** APK dosyasını telefona indirip açın ("bilinmeyen kaynaklardan yükleme" izni istenir). APK hata ayıklama anahtarıyla imzalıdır. Google Play'e yüklemek için kendi imza anahtarınız gerekir.
+- **iPhone:** Apple, imzasız uygulamaların kurulmasına izin vermez. IPA'yı Sideloadly veya AltStore gibi bir araçla kendi Apple kimliğinizle imzalayarak kurabilirsiniz. App Store veya TestFlight dağıtımı için Apple Developer hesabı gerekir.
+
+**Kendiniz derlemek için** ([Flutter](https://flutter.dev) kurulu olmalı; iPhone için macOS ve Xcode gerekir):
+```bash
+cd mobil
+sh hazirla.sh            # android/ ve ios/ klasörlerini üretir
+flutter test
+flutter build apk --release
+flutter build ios --release
 ```
 
 ## Ağ mimarisi
@@ -144,18 +170,19 @@ lab-yonetim --konsol
 
 - Mesajlar uzunluk önekli JSON çerçeveleridir (`common/src/protocol.rs`).
 - Dosya transferleri, sunucunun istemcilere dağıttığı rastgele **laboratuvar anahtarı** ile yetkilendirilir. Anahtarı bilmeyen bir bilgisayar dosya gönderemez. Dosya adları temizlenir (dizin geçişi engellenir), aynı adlı dosyanın üzerine yazılmaz.
-- Öğretmen şifreleri ağda hiçbir zaman düz metin dolaşmaz; yalnızca Argon2 özetleri gönderilir.
+- Mobil anahtarlar yalnızca yönetim bilgisayarında saklanır, öğrenci bilgisayarlarına gönderilmez. Kilit ekranına girilen kodu yönetim bilgisayarı doğrular; aynı kod bir bilgisayarda yalnızca bir kez kullanılabilir.
 
 ## Proje yapısı
 
 ```
 common/    paylaşılan kod: modeller, protokol, çerçeveleme, Argon2/SHA-256,
            dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları,
-           kurulum.rs kurulum ayarları ve dağıtım betikleri
+           kurulum.rs kurulum ayarları ve dağıtım betikleri, totp.rs mobil kod
 yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
            net.rs ağ sunucusu, state.rs kalıcı veri, console.rs konsol modu
 installer/ Inno Setup betiği (LabKilit-Setup.exe)
 packaging/ Linux .desktop dosyaları (deb paketleri için)
+mobil/     Lab Kilit Mobil: 5 haneli kod üreten Flutter uygulaması (Android, iOS)
 istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, popup.rs bildirim,
            transfer_ui.rs dosya gönderme, platform.rs Windows/Linux işlemleri
 ```
@@ -170,13 +197,14 @@ Bu yazılım kullanıcı oturumunda çalışan bir **sınıf yönetim aracıdır
 - Ctrl+Alt+Del hiçbir uygulama tarafından engellenemez. Bu yüzden kilitliyken Görev Yöneticisi kapatılır ve kilit ekranı kapatılırsa ajan onu hemen yeniden açar.
 - İstemci yapılandırma dosyası öğrencinin yazabildiği bir yerdeyse değiştirilebilir. Okul ortamında `LABKILIT_DATA` değişkenini, yalnızca yöneticinin yazabildiği bir klasöre (ör. `C:\ProgramData\LabKilit`) yönlendirin.
 - Ağ trafiği şifrelenmez (yerel okul ağı için tasarlanmıştır). Şifreler ağda dolaşmaz, ancak laboratuvar anahtarı açık gönderilir.
-- **Mobil Anahtar** (ekran görüntüsündeki QR ile açma), Yoklama ve Güncelleme modülleri bu sürümde yoktur.
+- Mobil kodla açma için öğrenci bilgisayarı yönetim bilgisayarına bağlı olmalıdır. Sunucu kapalıyken kilit yalnızca USB anahtarla açılabilir.
+- Yoklama ve Güncelleme modülleri bu sürümde yoktur.
 
 ## Test durumu
 
 Linux'ta (Xvfb sanal ekran) uçtan uca test edilenler:
 - Ağda otomatik sunucu keşfi
-- Kilitleme, şifreyle kilit açma, yanlış şifre uyarısı
+- Kilitleme, şifreyle kilit açma, yanlış şifre uyarısı (v1.1.0; v1.2.0 itibarıyla şifreyle açma kaldırıldı, mobil kodla açma gerçek cihazda henüz denenmedi)
 - Kilit ekranı kapatılınca yeniden açılması
 - Kilitliyken ve açıkken mesaj
 - Onaylı bildirim ve onayın panele ulaşması
@@ -184,6 +212,6 @@ Linux'ta (Xvfb sanal ekran) uçtan uca test edilenler:
 - Engellenen programın kapatılması
 - Panelden seçip kilit açma
 
-`cargo test` birim testleri: şifre özetleri, dosya transferi ve yetkilendirme, dosya adı temizleme, ders saati hesapları.
+`cargo test` birim testleri: HMAC-SHA256 (RFC 4231) ve 5 haneli kod üretimi, şifre özetleri, dosya transferi ve yetkilendirme, dosya adı temizleme, ders saati hesapları.
 
 Windows'a özgü kod (klavye kancası, Görev Yöneticisi, `shutdown`, kayıt defteri) tip denetiminden geçti, ancak gerçek bir Windows makinesinde çalıştırılmadı. Okulda yaygınlaştırmadan önce bir bilgisayarda deneyin.

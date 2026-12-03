@@ -1,0 +1,20 @@
+#!/bin/sh
+# Lab Kilit Mobil: Android ve iOS platform klasörlerini üretir ve uygulama adını ayarlar.
+# Depoda yalnızca Dart kodu tutulur; `flutter create` var olan dosyaların üzerine yazmaz.
+# Kullanım (mobil/ klasöründe): sh hazirla.sh
+set -e
+cd "$(dirname "$0")"
+
+flutter create --platforms=android,ios --org com.labkilit --project-name lab_kilit_mobil --description "Lab Kilit Mobil" .
+
+# Uygulamanın telefonda görünen adı
+if [ -f android/app/src/main/AndroidManifest.xml ]; then
+  sed -i.bak 's/android:label="[^"]*"/android:label="Lab Kilit Mobil"/' android/app/src/main/AndroidManifest.xml
+  rm -f android/app/src/main/AndroidManifest.xml.bak
+fi
+if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then
+  plutil -replace CFBundleDisplayName -string "Lab Kilit Mobil" ios/Runner/Info.plist
+  plutil -replace CFBundleName -string "Lab Kilit" ios/Runner/Info.plist
+fi
+
+flutter pub get

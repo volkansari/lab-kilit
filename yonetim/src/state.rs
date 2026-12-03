@@ -90,6 +90,8 @@ pub struct Shared {
     pub listen_error: Option<String>,
     pub echo_log: bool,
     pub desktop_frames: HashMap<String, DesktopFrame>,
+    /// IP adresine göre son hatalı mobil kod denemeleri (kaba kuvvet sınırı).
+    pub mobile_fails: HashMap<String, Vec<std::time::Instant>>,
     path: PathBuf,
     conn_counter: u64,
 }
@@ -144,6 +146,7 @@ impl Shared {
             listen_error: None,
             echo_log: false,
             desktop_frames: HashMap::new(),
+            mobile_fails: HashMap::new(),
             path,
             conn_counter: 0,
         };
@@ -210,9 +213,11 @@ impl Shared {
                 .cloned()
                 .collect(),
             settings: self.data.settings.clone(),
-            keys: self.data.keys.clone(),
+            // Mobil anahtarların gizli değeri öğrenci bilgisayarlarına gönderilmez.
+            keys: self.data.keys.iter().filter(|k| !matches!(k.kind, KeyKind::Mobile { .. })).cloned().collect(),
             lab_secret: self.data.lab_secret.clone(),
             group: group.to_string(),
+            mobile_unlock: self.data.keys.iter().any(|k| matches!(k.kind, KeyKind::Mobile { .. })),
         }
     }
 

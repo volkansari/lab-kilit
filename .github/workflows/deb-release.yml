@@ -107,9 +107,88 @@ jobs:
           name: lab-kilit-deb-amd64
           path: dist/*
 
+  build-android:
+    name: Build Lab Kilit Mobil (Android APK)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Flutter project
+        run: sh mobil/hazirla.sh
+
+      - name: Test
+        working-directory: mobil
+        run: flutter test
+
+      - name: Build APK
+        working-directory: mobil
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          flutter build apk --release --build-name="$VERSION" --build-number="${{ github.run_number }}"
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/LabKilitMobil-$VERSION.apk"
+          cd ../dist && sha256sum *.apk > ANDROID-SHA256SUMS.txt
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-mobil-android
+          path: dist/*
+
+  build-ios:
+    name: Build Lab Kilit Mobil (iOS, unsigned IPA)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Flutter project
+        run: sh mobil/hazirla.sh
+
+      - name: Build unsigned IPA
+        working-directory: mobil
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="${{ github.run_number }}"
+          mkdir -p Payload ../dist
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr "../dist/LabKilitMobil-$VERSION-unsigned.ipa" Payload
+          cd ../dist && shasum -a 256 *.ipa > IOS-SHA256SUMS.txt
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-mobil-ios
+          path: dist/*
+
   publish:
     name: Publish GitHub Release assets
-    needs: [build-windows, build-deb]
+    needs: [build-windows, build-deb, build-android, build-ios]
     runs-on: ubuntu-24.04
 
     steps:
@@ -128,10 +207,22 @@ jobs:
           name: lab-kilit-deb-amd64
           path: release/linux
 
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-mobil-android
+          path: release/android
+
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-mobil-ios
+          path: release/ios
+
       - name: Publish packages to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 installer (LabKilit-Setup), Windows zip, Linux AMD64 and Debian packages"
-          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 installer (LabKilit-Setup), Windows zip, Linux AMD64 and Debian packages, Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
+          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/android/* release/ios/* --clobber

@@ -1,16 +1,23 @@
+use std::collections::HashSet;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use lab_common::models::KeyKind;
 use lab_common::net::{read_frame, write_frame};
+use lab_common::totp;
 use lab_common::protocol::{ToClient, ToServer};
 use lab_common::transfer::{self, SecretFn};
 use lab_common::util::incoming_dir;
 use lab_common::{discovery, SERVER_FILE_PORT, SERVER_PORT};
 
 use crate::state::{lock, ClientConn, DesktopFrame, KnownClient, SharedRef, TStatus, TransferJob};
+
+/// Bir bilgisayardan bu süre içinde en fazla `MOBILE_MAX_FAILS` hatalı mobil kod kabul edilir.
+const MOBILE_FAIL_WINDOW: Duration = Duration::from_secs(60);
+const MOBILE_MAX_FAILS: usize = 5;
 
 /// Ağ servislerini başlatır: istemci dinleyicisi, keşif, dosya alma, ping.
 pub fn start(shared: SharedRef) {
@@ -130,9 +137,52 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
         let _ = writer.shutdown(Shutdown::Both);
     });
 
+    // Aynı kod bu bilgisayarda yalnızca bir kez kullanılabilir (ekrandan görülüp tekrar girilmesin).
+    let mut used_codes: HashSet<(u64, i64)> = HashSet::new();
+
     while let Ok(msg) = read_frame::<_, ToServer>(&mut reader) {
         let mut s = lock(&shared);
         match msg {
+            ToServer::MobileCode { code } => {
+                // Hatalı denemeler IP adresine göre tutulur; yeniden bağlanmak sınırı sıfırlamaz.
+                let fails = {
+                    let list = s.mobile_fails.entry(ip.clone()).or_default();
+                    list.retain(|t| t.elapsed() < MOBILE_FAIL_WINDOW);
+                    list.len()
+                };
+                let reply = if fails >= MOBILE_MAX_FAILS {
+                    ToClient::MobileCodeResult {
+                        ok: false,
+                        teacher: None,
+                        message: "Çok fazla hatalı kod. Bir dakika sonra tekrar deneyin.".into(),
+                    }
+                } else {
+                    let now = totp::unix_now();
+                    let found = s.data.keys.iter().find_map(|k| match &k.kind {
+                        KeyKind::Mobile { secret } => totp::verify(secret, &code, now).map(|step| (k.id, step, k.teacher.clone())),
+                        _ => None,
+                    });
+                    match found {
+                        Some((kid, step, teacher)) if used_codes.insert((kid, step)) => {
+                            s.log(format!("📱 {hostname}: mobil kod kabul edildi — {teacher}"));
+                            ToClient::MobileCodeResult { ok: true, teacher: Some(teacher), message: String::new() }
+                        }
+                        Some(_) => ToClient::MobileCodeResult {
+                            ok: false,
+                            teacher: None,
+                            message: "Bu kod bu bilgisayarda zaten kullanıldı. Yeni kodu bekleyin.".into(),
+                        },
+                        None => {
+                            s.mobile_fails.entry(ip.clone()).or_default().push(Instant::now());
+                            s.log(format!("📱 {hostname}: hatalı mobil kod"));
+                            ToClient::MobileCodeResult { ok: false, teacher: None, message: "Hatalı veya süresi geçmiş kod!".into() }
+                        }
+                    }
+                };
+                if let Some(tx) = s.clients.get(&id).and_then(|c| c.tx.clone()) {
+                    let _ = tx.send(reply);
+                }
+            }
             ToServer::Status { locked, unlocked_by } => {
                 let mut changed = None;
                 if let Some(c) = s.clients.get_mut(&id) {

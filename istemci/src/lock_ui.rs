@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use eframe::egui::{self, vec2, Align2, Color32, FontId, RichText};
-use lab_common::crypto::find_password_key;
 use lab_common::models::KeyKind;
 use lab_common::util::{lesson_status, now_min, tr_date};
 
@@ -18,11 +17,14 @@ struct Incoming {
     data: Option<LockScreenData>,
     admin_msg: Option<(String, String)>,
     stdin_closed: bool,
+    code_rejected: Option<String>,
 }
 
 struct LockApp {
     sh: Arc<Mutex<Incoming>>,
-    password: String,
+    code: String,
+    /// Sunucuya gönderilen kodun yanıtı bekleniyor
+    code_pending: Option<Instant>,
     error: Option<String>,
     fails: u32,
     cooldown_until: Option<Instant>,
@@ -61,6 +63,7 @@ pub fn run() {
                     match serde_json::from_str::<LockIn>(&line) {
                         Ok(LockIn::State(d)) => sh3.lock().unwrap().data = Some(*d),
                         Ok(LockIn::AdminMessage { title, body }) => sh3.lock().unwrap().admin_msg = Some((title, body)),
+                        Ok(LockIn::CodeRejected { message }) => sh3.lock().unwrap().code_rejected = Some(message),
                         Err(_) => {}
                     }
                     ctx.request_repaint();
@@ -70,7 +73,8 @@ pub fn run() {
             });
             Ok(Box::new(LockApp {
                 sh: sh2,
-                password: String::new(),
+                code: String::new(),
+                code_pending: None,
                 error: None,
                 fails: 0,
                 cooldown_until: None,
@@ -87,31 +91,31 @@ pub fn run() {
 }
 
 impl LockApp {
-    fn try_unlock(&mut self, data: &LockScreenData) {
-        if self.password.is_empty() {
+    fn fail(&mut self, msg: String) {
+        self.fails += 1;
+        if self.fails >= 5 {
+            self.cooldown_until = Some(Instant::now() + Duration::from_secs(30));
+            self.fails = 0;
+            self.error = Some("Çok fazla hatalı deneme. 30 saniye bekleyin.".into());
+        } else {
+            self.error = Some(msg);
+        }
+    }
+
+    /// 5 haneli mobil kodu ajana gönderir; doğrulamayı yönetim bilgisayarı yapar.
+    fn submit_code(&mut self) {
+        let code: String = self.code.chars().filter(|c| c.is_ascii_digit()).collect();
+        if code.len() != 5 {
+            self.error = Some("Kod 5 haneli olmalı.".into());
             return;
         }
-        match find_password_key(&data.keys, &self.password) {
-            Some(k) => {
-                let line = serde_json::to_string(&LockOut::Unlocked { teacher: k.teacher.clone() }).unwrap_or_default();
-                let mut out = io::stdout();
-                let _ = writeln!(out, "{line}");
-                let _ = out.flush();
-                self.unlocked_at = Some(Instant::now());
-                self.error = None;
-            }
-            None => {
-                self.fails += 1;
-                if self.fails >= 5 {
-                    self.cooldown_until = Some(Instant::now() + Duration::from_secs(30));
-                    self.fails = 0;
-                    self.error = Some("Çok fazla hatalı deneme. 30 saniye bekleyin.".into());
-                } else {
-                    self.error = Some("Hatalı şifre!".into());
-                }
-            }
-        }
-        self.password.clear();
+        let line = serde_json::to_string(&LockOut::MobileCode { code }).unwrap_or_default();
+        let mut out = io::stdout();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+        self.code_pending = Some(Instant::now());
+        self.error = None;
+        self.code.clear();
     }
 }
 
@@ -123,12 +127,21 @@ impl eframe::App for LockApp {
             (s.data.clone(), s.admin_msg.clone(), s.stdin_closed)
         };
         let d = data.unwrap_or_default();
-        let has_password_keys = d.keys.iter().any(|k| matches!(k.kind, KeyKind::Password { .. }));
         let has_usb_keys = d.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. }));
+        let has_mobile = d.mobile_unlock;
+        let rejected = self.sh.lock().unwrap().code_rejected.take();
+        if let Some(m) = rejected {
+            self.code_pending = None;
+            self.fail(m);
+        }
+        if self.code_pending.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
+            self.code_pending = None;
+            self.error = Some("Sunucudan yanıt alınamadı. Tekrar deneyin.".into());
+        }
 
         // Ajan yoksa ve açacak anahtar da yoksa ekranda kalmanın anlamı yok.
         let may_close = self.unlocked_at.is_some() && (closed || self.unlocked_at.is_some_and(|t| t.elapsed() > Duration::from_secs(5)))
-            || (closed && d.keys.is_empty());
+            || (closed && !has_usb_keys);
         if may_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if ctx.input(|i| i.viewport().close_requested()) {
@@ -235,41 +248,62 @@ impl eframe::App for LockApp {
                             ui.add_space(14.0);
                             if self.unlocked_at.is_some() {
                                 ui.label(RichText::new("✔ Kilit açılıyor…").size(18.0).color(Color32::from_rgb(30, 140, 60)));
-                            } else if !has_password_keys {
+                            } else if !has_mobile {
                                 ui.label(
                                     RichText::new(if has_usb_keys {
                                         "Kilidi açmak için öğretmen USB anahtarını takın."
                                     } else {
-                                        "Kayıtlı öğretmen anahtarı yok.\nKilit yönetim panelinden açılabilir."
+                                        "Kayıtlı mobil anahtar yok.\nKilit yönetim panelinden açılabilir."
                                     })
                                     .size(15.0)
                                     .color(Color32::from_gray(60)),
                                 );
                             } else {
+                                ui.label(RichText::new("📱 Mobil Kod").size(16.0).strong().color(bg));
+                                ui.add_space(6.0);
                                 let waiting = self.cooldown_until.map(|t| t.saturating_duration_since(Instant::now()).as_secs());
+                                let pending = self.code_pending.is_some();
+                                let enabled = waiting.is_none() && !pending;
+                                // Yalnızca rakam, en fazla 5 hane.
+                                self.code.retain(|c| c.is_ascii_digit());
+                                self.code.truncate(5);
                                 let te = ui.add_enabled(
-                                    waiting.is_none(),
-                                    egui::TextEdit::singleline(&mut self.password)
-                                        .password(true)
-                                        .hint_text("Öğretmen şifresi")
-                                        .font(FontId::proportional(20.0))
+                                    enabled,
+                                    egui::TextEdit::singleline(&mut self.code)
+                                        .hint_text("5 haneli kod")
+                                        .char_limit(5)
+                                        .font(FontId::monospace(30.0))
                                         .horizontal_align(egui::Align::Center)
-                                        .desired_width(300.0),
+                                        .desired_width(200.0),
                                 );
-                                // Enter her zaman şifreyi gönderir (odak durumundan bağımsız).
+                                // Enter her zaman gönderir (odak durumundan bağımsız).
                                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                if waiting.is_none() && !te.has_focus() && admin.is_none() {
+                                if enabled && !te.has_focus() && admin.is_none() {
                                     te.request_focus();
                                 }
                                 ui.add_space(8.0);
+                                let label = if pending { "Doğrulanıyor…" } else { "Kilidi Aç" };
                                 let btn = ui.add_enabled(
-                                    waiting.is_none(),
-                                    egui::Button::new(RichText::new("Kilidi Aç").size(17.0).color(Color32::WHITE))
+                                    enabled,
+                                    egui::Button::new(RichText::new(label).size(17.0).color(Color32::WHITE))
                                         .fill(bg)
                                         .min_size(vec2(300.0, 38.0)),
                                 );
-                                if (enter || btn.clicked()) && waiting.is_none() {
-                                    self.try_unlock(&d);
+                                if (enter || btn.clicked()) && enabled {
+                                    self.submit_code();
+                                }
+                                if !d.connected {
+                                    ui.label(
+                                        RichText::new("Sunucu bağlantısı yok: mobil kod şu an doğrulanamaz.")
+                                            .size(12.0)
+                                            .color(Color32::from_rgb(190, 110, 20)),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new("Öğretmenin telefonundaki Lab Kilit Mobil uygulamasında görünen kodu girin.")
+                                            .size(12.0)
+                                            .color(Color32::GRAY),
+                                    );
                                 }
                                 if let Some(w) = waiting {
                                     ui.colored_label(Color32::from_rgb(190, 40, 40), format!("Çok fazla hatalı deneme. {w} sn bekleyin."));

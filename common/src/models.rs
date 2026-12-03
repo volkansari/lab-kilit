@@ -192,7 +192,7 @@ impl Default for Settings {
             lock_on_usb_removal: true,
             disable_task_manager: true,
             allow_peer_transfer: true,
-            lock_message: "Bu bilgisayar kilitlidir. Kullanmak için öğretmen şifresini girin veya USB anahtarı takın.".into(),
+            lock_message: "Bu bilgisayar kilitlidir. Kullanmak için öğretmenin telefonundaki 5 haneli kodu girin.".into(),
             lock_bg: [18, 52, 96],
             show_clock: true,
             show_announcements: true,
@@ -208,6 +208,9 @@ pub enum KeyKind {
     Password { hash: String },
     /// USB bellekteki anahtar dosyasının içeriğinin SHA-256 özeti.
     Usb { token_hash: String, disk: String },
+    /// Mobil uygulamanın 5 haneli kod ürettiği gizli anahtar.
+    /// Yalnızca yönetim bilgisayarında saklanır, istemcilere gönderilmez.
+    Mobile { secret: String },
 }
 
 /// Bir öğretmen anahtarı. Düz şifre hiçbir yerde saklanmaz.
@@ -224,6 +227,7 @@ impl KeyEntry {
         match &self.kind {
             KeyKind::Password { .. } => "Şifre".into(),
             KeyKind::Usb { disk, .. } => format!("USB ({disk})"),
+            KeyKind::Mobile { .. } => "Mobil kod".into(),
         }
     }
 }
@@ -240,6 +244,9 @@ pub struct ClientBundle {
     pub keys: Vec<KeyEntry>,
     pub lab_secret: String,
     pub group: String,
+    /// Sunucuda mobil anahtar var: kilit ekranında 5 haneli kod alanı gösterilir.
+    /// (Mobil anahtarların kendisi istemcilere gönderilmez; kodu sunucu doğrular.)
+    pub mobile_unlock: bool,
 }
 
 /// Dosya gönderilebilecek bir bilgisayar.

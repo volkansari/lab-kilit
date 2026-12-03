@@ -2,8 +2,9 @@ use std::path::PathBuf;
 
 use chrono::Local;
 use eframe::egui::{self, Align, Color32, Layout, RichText};
-use lab_common::crypto::{find_password_key, hash_password, random_token, sha256_hex};
+use lab_common::crypto::{random_token, sha256_hex};
 use lab_common::models::{KeyEntry, KeyKind};
+use lab_common::totp;
 use lab_common::util::human_size;
 use lab_common::USB_KEY_FILE;
 
@@ -23,11 +24,13 @@ pub struct KeysWin {
     pub open: bool,
     tab: usize,
     teacher: String,
-    pw1: String,
-    pw2: String,
     disks: Vec<DiskRow>,
     show_all: bool,
     sel_disk: Option<PathBuf>,
+    /// Son oluşturulan mobil anahtar (öğretmen, anahtar)
+    new_mobile: Option<(String, String)>,
+    /// Listede anahtarı gösterilen mobil anahtarın kimliği
+    reveal: Option<u64>,
     msg: Option<(bool, String)>,
 }
 
@@ -64,10 +67,10 @@ impl KeysWin {
         }
         let mut open = self.open;
         dialog(ctx, "Anahtar Ekle", &mut open, [620.0, 500.0]).show(ctx, |ui| {
-            tab_bar(ui, &mut self.tab, &["🔌 USB Anahtar", "🔑 Şifre Anahtar", "📋 Kayıtlı Anahtarlar"]);
+            tab_bar(ui, &mut self.tab, &["📱 Mobil Anahtar", "🔌 USB Anahtar", "📋 Kayıtlı Anahtarlar"]);
             match self.tab {
-                0 => self.usb_tab(ui, sh),
-                1 => self.pw_tab(ui, sh),
+                0 => self.mobile_tab(ui, sh),
+                1 => self.usb_tab(ui, sh),
                 _ => self.list_tab(ui, sh),
             }
         });
@@ -169,56 +172,67 @@ impl KeysWin {
         (true, format!("USB anahtar oluşturuldu ve tüm bilgisayarlara gönderildi ({teacher})."))
     }
 
-    fn pw_tab(&mut self, ui: &mut egui::Ui, sh: &SharedRef) {
+    fn mobile_tab(&mut self, ui: &mut egui::Ui, sh: &SharedRef) {
         ui.add_space(6.0);
-        egui::Grid::new("pwgrid").num_columns(2).spacing([10.0, 10.0]).show(ui, |ui| {
+        ui.horizontal(|ui| {
             ui.label("Öğretmen adı:");
             ui.add(egui::TextEdit::singleline(&mut self.teacher).desired_width(320.0));
-            ui.end_row();
-            ui.label("Şifre:");
-            ui.add(egui::TextEdit::singleline(&mut self.pw1).password(true).desired_width(320.0));
-            ui.end_row();
-            ui.label("Şifre (tekrar):");
-            ui.add(egui::TextEdit::singleline(&mut self.pw2).password(true).desired_width(320.0));
-            ui.end_row();
         });
         ui.add_space(6.0);
-        ui.weak("Şifre en az 4 karakter olmalıdır. Şifreler bilgisayarlarda düz metin olarak değil, Argon2 özeti olarak saklanır.\nÖğretmen bu şifreyi kilit ekranına yazarak bilgisayarın kilidini açar.");
+        ui.weak(
+            "Öğretmene özel bir mobil anahtar (şifre) üretilir. Öğretmen bu anahtarı telefonundaki \
+             \"Lab Kilit Mobil\" uygulamasına bir kez girer; uygulama her 30 saniyede değişen 5 haneli bir kod gösterir. \
+             Kilit ekranındaki \"Mobil Kod\" alanına bu kod yazılınca kilit açılır.\n\
+             Kodu yönetim bilgisayarı doğrular: bu yüzden kodla açma, öğrenci bilgisayarı sunucuya bağlıyken çalışır. \
+             Telefonun ve bu bilgisayarın saati doğru olmalıdır.",
+        );
+        if let Some((teacher, secret)) = &self.new_mobile {
+            ui.add_space(8.0);
+            egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.label(format!("{teacher} için mobil anahtar:"));
+                    ui.label(RichText::new(secret).monospace().size(28.0).strong().color(Color32::from_rgb(30, 90, 170)));
+                    ui.horizontal(|ui| {
+                        if ui.button("📋 Kopyala").clicked() {
+                            ui.ctx().copy_text(secret.clone());
+                        }
+                        ui.label(format!("Şu anki kod: {}", totp::code_at(secret, totp::step_of(totp::unix_now()))));
+                    });
+                    ui.weak("Uygulamadaki kod ile buradaki kodun aynı olduğunu kontrol edin.");
+                });
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+        }
         status_line(ui, &self.msg);
         ui.separator();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("Anahtar Oluştur").clicked() {
-                self.msg = Some(self.create_pw(sh));
+            if ui.button("Mobil Anahtar Oluştur").clicked() {
+                self.msg = Some(self.create_mobile(sh));
             }
         });
     }
 
-    fn create_pw(&mut self, sh: &SharedRef) -> (bool, String) {
+    fn create_mobile(&mut self, sh: &SharedRef) -> (bool, String) {
         let teacher = self.teacher.trim().to_string();
         if teacher.is_empty() {
             return (false, "Öğretmen adını girin.".into());
         }
-        if self.pw1.chars().count() < 4 {
-            return (false, "Şifre en az 4 karakter olmalı.".into());
-        }
-        if self.pw1 != self.pw2 {
-            return (false, "Şifreler eşleşmiyor.".into());
-        }
-        let keys = lock(sh).data.keys.clone();
-        if let Some(k) = find_password_key(&keys, &self.pw1) {
-            return (false, format!("Bu şifre zaten kullanılıyor ({}). Farklı bir şifre seçin.", k.teacher));
-        }
-        let hash = hash_password(&self.pw1);
+        let secret = totp::generate_secret();
         let mut s = lock(sh);
         let id = s.next_id();
-        s.data.keys.push(KeyEntry { id, teacher: teacher.clone(), kind: KeyKind::Password { hash }, created: Local::now().naive_local() });
+        s.data.keys.push(KeyEntry {
+            id,
+            teacher: teacher.clone(),
+            kind: KeyKind::Mobile { secret: secret.clone() },
+            created: Local::now().naive_local(),
+        });
         s.save();
         s.push_bundles();
-        s.log(format!("🔑 Şifre anahtarı oluşturuldu: {teacher}"));
+        s.log(format!("📱 Mobil anahtar oluşturuldu: {teacher}"));
         self.teacher.clear();
-        self.pw1.clear();
-        self.pw2.clear();
-        (true, format!("Anahtar oluşturuldu ve tüm bilgisayarlara gönderildi ({teacher})."))
+        self.new_mobile = Some((teacher.clone(), secret));
+        (true, format!("Mobil anahtar oluşturuldu ({teacher}). Anahtarı öğretmenin telefonundaki uygulamaya girin."))
     }
 
     fn list_tab(&mut self, ui: &mut egui::Ui, sh: &SharedRef) {
@@ -240,11 +254,24 @@ impl KeysWin {
                 ui.end_row();
                 for k in &keys {
                     ui.label(&k.teacher);
-                    ui.label(k.kind_label());
+                    match &k.kind {
+                        KeyKind::Mobile { secret } if self.reveal == Some(k.id) => {
+                            ui.label(RichText::new(secret).monospace())
+                        }
+                        _ => ui.label(k.kind_label()),
+                    };
                     ui.label(k.created.format("%d.%m.%Y %H:%M").to_string());
-                    if ui.button("🗑 Sil").clicked() {
-                        delete = Some(k.id);
-                    }
+                    ui.horizontal(|ui| {
+                        if matches!(k.kind, KeyKind::Mobile { .. }) {
+                            let showing = self.reveal == Some(k.id);
+                            if ui.button(if showing { "🙈 Gizle" } else { "👁 Göster" }).clicked() {
+                                self.reveal = if showing { None } else { Some(k.id) };
+                            }
+                        }
+                        if ui.button("🗑 Sil").clicked() {
+                            delete = Some(k.id);
+                        }
+                    });
                     ui.end_row();
                 }
             });

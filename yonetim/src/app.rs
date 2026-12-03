@@ -478,6 +478,8 @@ impl App {
                     ui.heading(format!("Lab Kilit Yönetim  v{VERSION}"));
                     ui.label("Bilgisayar laboratuvarı kilit ve yönetim sistemi");
                     ui.label("Rust + egui ile yazılmıştır.");
+                    ui.label("Developed by Volkan Sarı with AI assistance.");
+                     ui.label("Licensed under MIT.");
                 });
                 ui.separator();
                 egui::Grid::new("about").num_columns(2).show(ui, |ui| {
