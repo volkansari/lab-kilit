@@ -34,7 +34,10 @@ pub fn start(shared: SharedRef) {
         s.log(format!("📥 Dosya alındı: {name}  ({sender})"));
         s.received.push((sender, path));
     });
-    if let Err(e) = transfer::serve_files(SERVER_FILE_PORT, secret, incoming_dir(), on_recv) {
+    // Aynı port, istemcilerin Drive klasörlerindeki dosyaları çekmesine de hizmet eder.
+    let sh = shared.clone();
+    let fetch: transfer::FetchFn = Arc::new(move |folder: &str, name: &str| crate::drive::fetch_path(&sh, folder, name));
+    if let Err(e) = transfer::serve_files_with_fetch(SERVER_FILE_PORT, secret, incoming_dir(), on_recv, Some(fetch)) {
         lock(&shared).log(format!("Dosya alma servisi başlatılamadı (port {SERVER_FILE_PORT}): {e}"));
     }
 

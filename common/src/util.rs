@@ -28,6 +28,13 @@ pub fn incoming_dir() -> PathBuf {
     dir
 }
 
+/// Google Drive'dan eşitlenen klasörlerin yeri: ~/LabKilit/Drive
+pub fn drive_dir() -> PathBuf {
+    let dir = dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("LabKilit").join("Drive");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = fs::read_to_string(path).ok()?;
     // Windows araçlarının (ör. Inno Setup, Not Defteri) eklediği UTF-8 BOM'u atla.

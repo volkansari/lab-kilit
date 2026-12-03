@@ -30,6 +30,8 @@ pub struct ServerData {
     pub acks: HashMap<u64, Vec<String>>,
     pub next_id: u64,
     pub lessons_initialized: bool,
+    /// Google Drive ortak paylaşım ayarları
+    pub drive: crate::drive::DriveConfig,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -92,6 +94,7 @@ pub struct Shared {
     pub desktop_frames: HashMap<String, DesktopFrame>,
     /// IP adresine göre son hatalı mobil kod denemeleri (kaba kuvvet sınırı).
     pub mobile_fails: HashMap<String, Vec<std::time::Instant>>,
+    pub drive_status: crate::drive::DriveStatus,
     path: PathBuf,
     conn_counter: u64,
 }
@@ -147,6 +150,7 @@ impl Shared {
             echo_log: false,
             desktop_frames: HashMap::new(),
             mobile_fails: HashMap::new(),
+            drive_status: Default::default(),
             path,
             conn_counter: 0,
         };
@@ -218,6 +222,7 @@ impl Shared {
             lab_secret: self.data.lab_secret.clone(),
             group: group.to_string(),
             mobile_unlock: self.data.keys.iter().any(|k| matches!(k.kind, KeyKind::Mobile { .. })),
+            drive: crate::drive::bundle_folders(&self.data.drive, group),
         }
     }
 

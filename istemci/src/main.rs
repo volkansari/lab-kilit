@@ -10,6 +10,7 @@
 
 mod agent;
 mod config;
+mod drive_sync;
 mod ipc;
 mod lock_ui;
 mod platform;

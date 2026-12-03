@@ -32,8 +32,63 @@ pub enum FileReply {
     Done,
 }
 
+/// İstemcinin yönetimden eşitlenmiş bir dosyayı (ör. Drive klasörü) istemesi.
+/// Gönderim isteğiyle (`FileHeader`) aynı porttan gelir; alan adları farklı olduğu için ayırt edilir.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FetchRequest {
+    pub secret: String,
+    pub fetch_folder: String,
+    pub fetch_name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum FetchReply {
+    /// Ardından `size` bayt dosya içeriği gelir.
+    Ok { size: u64 },
+    Err(String),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Request {
+    Upload(FileHeader),
+    Fetch(FetchRequest),
+}
+
 pub type SecretFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub type ReceivedFn = Arc<dyn Fn(PathBuf, String) + Send + Sync>;
+/// (klasör, dosya adı) -> sunulacak dosyanın yolu
+pub type FetchFn = Arc<dyn Fn(&str, &str) -> Option<PathBuf> + Send + Sync>;
+
+/// Yönetimden bir dosyayı çeker ve `dest` yoluna yazar (önce .part, sonra üzerine yazarak yeniden adlandırır).
+pub fn fetch_file(addr: &str, default_port: u16, secret: &str, folder: &str, name: &str, dest: &Path) -> Result<u64, String> {
+    let mut stream = connect(addr, default_port, Duration::from_secs(5)).map_err(|e| format!("Bağlanılamadı ({addr}): {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+    let req = FetchRequest { secret: secret.into(), fetch_folder: folder.into(), fetch_name: name.into() };
+    write_frame(&mut stream, &req).map_err(|e| e.to_string())?;
+    let size = match read_frame::<_, FetchReply>(&mut stream).map_err(|e| e.to_string())? {
+        FetchReply::Ok { size } => size,
+        FetchReply::Err(e) => return Err(e),
+    };
+    if size > MAX_FILE_SIZE {
+        return Err("Dosya çok büyük".into());
+    }
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let part = dest.with_file_name(format!("{}.part", dest.file_name().unwrap_or_default().to_string_lossy()));
+    let file = File::create(&part).map_err(|e| e.to_string())?;
+    let mut w = BufWriter::new(file);
+    let copied = io::copy(&mut (&mut stream).take(size), &mut w);
+    let ok = matches!(copied, Ok(n) if n == size) && w.flush().is_ok();
+    drop(w);
+    if !ok {
+        let _ = fs::remove_file(&part);
+        return Err("Transfer yarıda kesildi".into());
+    }
+    fs::rename(&part, dest).map_err(|e| e.to_string())?;
+    Ok(size)
+}
 
 /// Bir dosyayı `addr` adresine gönderir. `progress(gönderilen, toplam)` çağrılır.
 pub fn send_file(
@@ -120,12 +175,23 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
 
 /// `port` üzerinde dosya kabul eden sunucuyu arka planda başlatır.
 pub fn serve_files(port: u16, secret: SecretFn, dir: PathBuf, on_received: ReceivedFn) -> io::Result<()> {
+    serve_files_with_fetch(port, secret, dir, on_received, None)
+}
+
+/// `serve_files` gibi; ayrıca `fetch` verilirse istemcilerin dosya çekmesine izin verir.
+pub fn serve_files_with_fetch(
+    port: u16,
+    secret: SecretFn,
+    dir: PathBuf,
+    on_received: ReceivedFn,
+    fetch: Option<FetchFn>,
+) -> io::Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (secret, dir, cb) = (secret.clone(), dir.clone(), on_received.clone());
+            let (secret, dir, cb, fetch) = (secret.clone(), dir.clone(), on_received.clone(), fetch.clone());
             std::thread::spawn(move || {
-                if let Ok((path, sender)) = receive_one(stream, &secret, &dir) {
+                if let Ok(Some((path, sender))) = handle_one(stream, &secret, &dir, fetch.as_ref()) {
                     cb(path, sender);
                 }
             });
@@ -134,9 +200,48 @@ pub fn serve_files(port: u16, secret: SecretFn, dir: PathBuf, on_received: Recei
     Ok(())
 }
 
-fn receive_one(mut stream: TcpStream, secret: &SecretFn, dir: &Path) -> Result<(PathBuf, String), String> {
+fn handle_one(
+    mut stream: TcpStream,
+    secret: &SecretFn,
+    dir: &Path,
+    fetch: Option<&FetchFn>,
+) -> Result<Option<(PathBuf, String)>, String> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-    let header: FileHeader = read_frame(&mut stream).map_err(|e| e.to_string())?;
+    match read_frame::<_, Request>(&mut stream).map_err(|e| e.to_string())? {
+        Request::Upload(header) => receive_one(stream, secret, dir, header).map(Some),
+        Request::Fetch(req) => {
+            serve_one(stream, secret, fetch, req)?;
+            Ok(None)
+        }
+    }
+}
+
+fn serve_one(mut stream: TcpStream, secret: &SecretFn, fetch: Option<&FetchFn>, req: FetchRequest) -> Result<(), String> {
+    let deny = |stream: &mut TcpStream, why: &str| {
+        let _ = write_frame(stream, &FetchReply::Err(why.into()));
+        Err(why.to_string())
+    };
+    match secret() {
+        Some(s) if !s.is_empty() && ct_eq(&s, &req.secret) => {}
+        _ => return deny(&mut stream, "Yetkisiz istek"),
+    }
+    let Some(fetch) = fetch else {
+        return deny(&mut stream, "Bu bilgisayar dosya paylaşmıyor");
+    };
+    let Some(path) = fetch(&req.fetch_folder, &req.fetch_name) else {
+        return deny(&mut stream, "Dosya bulunamadı");
+    };
+    let mut f = File::open(&path).map_err(|e| e.to_string())?;
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    write_frame(&mut stream, &FetchReply::Ok { size }).map_err(|e| e.to_string())?;
+    let sent = io::copy(&mut (&mut f).take(size), &mut stream).map_err(|e| e.to_string())?;
+    if sent != size {
+        return Err("Dosya gönderim sırasında kısaldı".into());
+    }
+    stream.flush().map_err(|e| e.to_string())
+}
+
+fn receive_one(mut stream: TcpStream, secret: &SecretFn, dir: &Path, header: FileHeader) -> Result<(PathBuf, String), String> {
     let reject = |stream: &mut TcpStream, why: &str| {
         let _ = write_frame(stream, &FileReply::Reject(why.into()));
         Err(why.to_string())
@@ -219,6 +324,43 @@ mod tests {
         send_file(&format!("127.0.0.1:{port}"), port, "gizli", "PC-01", &file, |_, _| {}).unwrap();
         let (p2, _) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(p2.file_name().unwrap(), "ödev (1).txt");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fetch_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("labkilit-fetch-{}", crate::crypto::random_token(4)));
+        let shared = dir.join("paylasim");
+        fs::create_dir_all(&shared).unwrap();
+        let data: Vec<u8> = (0..200_000u32).map(|i| (i % 253) as u8).collect();
+        fs::write(shared.join("ders.pdf"), &data).unwrap();
+
+        let port = 48_000 + (std::process::id() % 1000) as u16;
+        let base = shared.clone();
+        serve_files_with_fetch(
+            port,
+            Arc::new(|| Some("gizli".to_string())),
+            dir.join("gelen"),
+            Arc::new(|_: PathBuf, _: String| {}),
+            Some(Arc::new(move |folder: &str, name: &str| {
+                (folder == "klasor1").then(|| base.join(sanitize_file_name(name))).filter(|p| p.is_file())
+            })),
+        )
+        .unwrap();
+        let addr = format!("127.0.0.1:{port}");
+        let dest = dir.join("istemci").join("ders.pdf");
+
+        assert!(fetch_file(&addr, port, "yanlis", "klasor1", "ders.pdf", &dest).is_err());
+        assert!(fetch_file(&addr, port, "gizli", "klasor1", "yok.pdf", &dest).is_err());
+        assert_eq!(fetch_file(&addr, port, "gizli", "klasor1", "ders.pdf", &dest).unwrap(), data.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), data);
+        // Güncel sürüm var olan dosyanın üzerine yazılır.
+        fs::write(shared.join("ders.pdf"), b"yeni").unwrap();
+        fetch_file(&addr, port, "gizli", "klasor1", "ders.pdf", &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"yeni");
+        // Eski gönderim isteği aynı portta çalışmaya devam eder.
+        send_file(&addr, port, "gizli", "PC-02", &dest, |_, _| {}).unwrap();
+        assert!(dir.join("gelen").join("ders.pdf").is_file());
         let _ = fs::remove_dir_all(&dir);
     }
 }

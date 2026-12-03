@@ -39,6 +39,9 @@ pub struct Agent {
     tm_disabled: bool,
     desktop_fps: u8,
     last_desktop_frame: Option<Instant>,
+    /// Drive eşitlemesi çalışıyor / bitince yeniden çalışmalı
+    drive_running: bool,
+    drive_again: bool,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -271,6 +274,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         tm_disabled: false,
         desktop_fps: 0,
         last_desktop_frame: None,
+        drive_running: false,
+        drive_again: false,
     }));
     if lock_on_start {
         let mut a = lock(&me);
@@ -330,9 +335,85 @@ pub fn run(server: Option<String>, group: Option<String>) {
     let mut counter: u64 = 0;
     loop {
         tick(&me, &mut sys, counter);
+        // Drive klasörlerini 10 dakikada bir yeniden denetle (silinen/bozulan dosyalar geri gelsin).
+        if counter % 600 == 599 {
+            start_drive_sync(&me);
+        }
         counter += 1;
         thread::sleep(Duration::from_secs(1));
     }
+}
+
+/// Drive klasörlerini arka planda eşitler. Çalışırken yeni paket gelirse bitince tekrar çalışır.
+fn start_drive_sync(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        if a.drive_running {
+            a.drive_again = true;
+            return;
+        }
+        if a.server_ip.is_none() || a.cfg.bundle.is_none() {
+            return;
+        }
+        a.drive_running = true;
+    }
+    let me = me.clone();
+    thread::spawn(move || {
+        let mut retries = 0;
+        loop {
+            let job = {
+                let a = lock(&me);
+                match (a.server_ip, a.cfg.bundle.as_ref()) {
+                    (Some(ip), Some(b)) => Some((ip.to_string(), b.lab_secret.clone(), b.drive.clone())),
+                    _ => None,
+                }
+            };
+            let Some((server, secret, folders)) = job else { break };
+            let res = crate::drive_sync::sync(&server, &secret, &folders);
+            let mut a = lock(&me);
+            if !res.updated.is_empty() {
+                a.log(format!("☁ Drive: {} dosya eşitlendi", res.updated.len()));
+            }
+            if res.removed > 0 {
+                a.log(format!("☁ Drive: {} dosya kaldırıldı", res.removed));
+            }
+            if let Some(e) = res.errors.first() {
+                a.log(format!("☁ Drive eşitleme hatası ({} dosya): {e}", res.errors.len()));
+            }
+            if !res.updated.is_empty() && !a.locked {
+                let mut body: Vec<String> =
+                    res.updated.iter().take(10).map(|(folder, name)| format!("• {folder} / {name}")).collect();
+                if res.updated.len() > 10 {
+                    body.push(format!("… ve {} dosya daha", res.updated.len() - 10));
+                }
+                body.push(format!("\nKlasör: {}", lab_common::util::drive_dir().display()));
+                let data = PopupData {
+                    kind: "message".into(),
+                    title: "Öğretmenden yeni dosyalar".into(),
+                    body: body.join("\n"),
+                    size: None,
+                    require_approval: false,
+                };
+                drop(a);
+                spawn_popup(&me, data, None);
+                a = lock(&me);
+            }
+            if a.drive_again {
+                a.drive_again = false;
+                continue;
+            }
+            if !res.errors.is_empty() && retries < 3 {
+                retries += 1;
+                drop(a);
+                thread::sleep(Duration::from_secs(30));
+                continue;
+            }
+            a.drive_running = false;
+            break;
+        }
+        // Erken çıkışta da bayrak temizlensin.
+        lock(&me).drive_running = false;
+    });
 }
 
 fn handle_ctrl(me: AgentRef, mut stream: TcpStream) {
@@ -421,7 +502,11 @@ fn session(me: &AgentRef, stream: TcpStream) -> std::io::Result<()> {
 fn handle(me: &AgentRef, msg: ToClient) {
     let mut a = lock(me);
     match msg {
-        ToClient::Welcome { bundle } | ToClient::Bundle(bundle) => a.apply_bundle(bundle),
+        ToClient::Welcome { bundle } | ToClient::Bundle(bundle) => {
+            a.apply_bundle(bundle);
+            drop(a);
+            start_drive_sync(me);
+        }
         ToClient::Lock => a.set_locked(me, true, None),
         ToClient::Unlock => a.set_locked(me, false, Some("Yönetici".into())),
         ToClient::MobileCodeResult { ok, teacher, message } => {

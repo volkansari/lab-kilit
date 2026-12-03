@@ -21,6 +21,10 @@ pub fn verify_password(pw: &str, hash: &str) -> bool {
     }
 }
 
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    Sha256::digest(data).into()
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }

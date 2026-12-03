@@ -3,12 +3,14 @@
 
 mod app;
 mod console;
+mod drive;
 mod net;
 mod state;
 mod widgets;
 mod win_announce;
 mod win_control;
 mod win_desktop;
+mod win_drive;
 mod win_keys;
 mod win_notify;
 mod win_school;
@@ -24,11 +26,13 @@ fn main() {
     if std::env::args().any(|a| a == "--konsol" || a == "--headless") {
         state::lock(&shared).echo_log = true;
         net::start(shared.clone());
+        drive::start(shared.clone());
         console::run(shared);
         return;
     }
 
     net::start(shared.clone());
+    drive::start(shared.clone());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lab Kilit - Yönetim")

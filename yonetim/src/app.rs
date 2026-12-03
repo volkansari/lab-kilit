@@ -9,7 +9,7 @@ use lab_common::{SERVER_FILE_PORT, SERVER_PORT, VERSION};
 
 use crate::state::{lock, SharedRef};
 use crate::widgets::{dialog, tool_button, Target};
-use crate::{win_announce, win_control, win_keys, win_notify, win_school, win_settings, win_setup, win_transfer};
+use crate::{win_announce, win_control, win_drive, win_keys, win_notify, win_school, win_settings, win_setup, win_transfer};
 
 struct CardInfo {
     id: String,
@@ -55,6 +55,7 @@ pub struct App {
     notif: win_notify::NotifWin,
     settings: win_settings::SettingsWin,
     setup: win_setup::SetupWin,
+    drive: win_drive::DriveWin,
     control: win_control::ControlWin,
     transfer: win_transfer::TransferWin,
     about: bool,
@@ -85,6 +86,7 @@ impl App {
             notif: Default::default(),
             settings: Default::default(),
             setup: Default::default(),
+            drive: Default::default(),
             control: Default::default(),
             transfer: Default::default(),
             about: false,
@@ -140,6 +142,9 @@ impl App {
                     }
                     if tool_button(ui, "📁", "Transfer", Color32::from_rgb(90, 140, 200)).clicked() {
                         self.transfer.open = true;
+                    }
+                    if tool_button(ui, "☁", "Drive", Color32::from_rgb(40, 150, 90)).clicked() {
+                        self.drive.open_win(&self.sh);
                     }
                     ui.separator();
                     if tool_button(ui, "❓", "Hakkında", Color32::from_rgb(30, 140, 230)).clicked() {
@@ -608,6 +613,7 @@ impl eframe::App for App {
         self.notif.show(ctx, &self.sh);
         self.settings.show(ctx, &self.sh);
         self.setup.show(ctx);
+        self.drive.show(ctx, &self.sh);
         self.control.show(ctx, &self.sh, &self.selected);
         self.transfer.show(ctx, &self.sh, &self.selected);
         self.dialogs(ctx);

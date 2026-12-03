@@ -247,6 +247,29 @@ pub struct ClientBundle {
     /// Sunucuda mobil anahtar var: kilit ekranında 5 haneli kod alanı gösterilir.
     /// (Mobil anahtarların kendisi istemcilere gönderilmez; kodu sunucu doğrular.)
     pub mobile_unlock: bool,
+    /// Bu bilgisayarda eşitlenecek Google Drive klasörleri (dosyalar yönetimden çekilir).
+    pub drive: Vec<DriveFolderSync>,
+}
+
+/// İstemcide eşitlenen bir Drive klasörünün içeriği.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DriveFolderSync {
+    /// Drive klasör kimliği
+    pub id: String,
+    /// Klasör adı (istemcide ~/LabKilit/Drive/<ad>)
+    pub name: String,
+    pub files: Vec<DriveFileInfo>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DriveFileInfo {
+    /// Klasör içinde benzersiz, temizlenmiş dosya adı
+    pub name: String,
+    pub size: u64,
+    /// Değişiklik etiketi (Drive md5 özeti veya değiştirilme zamanı)
+    pub version: String,
 }
 
 /// Dosya gönderilebilecek bir bilgisayar.

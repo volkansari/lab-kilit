@@ -25,6 +25,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Kontrol:** Seçili bilgisayarlar, tüm çevrimiçi bilgisayarlar veya bir grup için kilitleme ve açma, mesaj gönderme, program veya web sayfası açma, kapatma, yeniden başlatma, oturum kapatma. Olay günlüğü de bu pencerededir.
 - **Uzak Masaüstü:** Kontrol penceresinde tek bir çevrimiçi bilgisayar seçildiğinde ekran görüntüsü akışı açılabilir; FPS ayarlanabilir ve pencere kapatıldığında istemcide akış durur.
 - **Transfer:** Öğretmenden öğrencilere dosya gönderimi (çoklu dosya, sürükle-bırak, ilerleme çubuğu). Öğrencilerden gelen dosyalar da burada listelenir.
+- **Drive:** Google Drive ile ortak paylaşım. Öğretmenlerin Drive'daki sınıf klasörlerine yüklediği dosyalar öğrenci bilgisayarlarına otomatik gelir (bkz. [Google Drive paylaşımı](#google-drive-paylaşımı)).
 - **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata ve güç komutlarına ulaşılır. Alt çubukta grup filtresi vardır.
 
 **İstemci**
@@ -191,6 +192,34 @@ flutter test
 flutter build apk --release
 flutter build ios --release
 ```
+
+## Google Drive paylaşımı
+
+Öğretmenler Drive'daki bir klasöre dosya yükler. Dosyalar birkaç dakika içinde laboratuvardaki öğrenci bilgisayarlarına gelir.
+
+**Nasıl çalışır**
+- Google hesabına **yalnızca yönetim bilgisayarı** bağlanır. Yetki anahtarı öğrenci bilgisayarlarına gönderilmez, öğrenciler Drive hesabına erişemez.
+- Yönetim, Drive klasörlerini düzenli aralıklarla (varsayılan 60 saniye) kontrol eder ve yeni ya da değişen dosyaları indirir. Sonra dosyaları yerel ağ üzerinden (TCP 7877, mevcut dosya portu) istemcilere dağıtır.
+- Öğrenci bilgisayarında dosyalar `~/LabKilit/Drive/<klasör>` (Windows: `C:\Users\<kullanıcı>\LabKilit\Drive`) altında eşitlenir.
+  - Drive'dan silinen dosyalar öğrenci bilgisayarından da silinir.
+  - Değişen dosyaların yeni sürümü gelir.
+  - Kapalı olan bilgisayarlar açıldığında eksikleri tamamlanır.
+  - Yeni dosya gelince öğrenciye bildirim gösterilir.
+- **Tüm Sınıflar** klasörü bütün bilgisayarlara, grup klasörleri (ör. `10-A`) yalnızca o gruptaki bilgisayarlara gider.
+- Google Dokümanlar, E-Tablolar ve Slaytlar; `docx`, `xlsx` ve `pptx` olarak gönderilir. Alt klasörler eşitlenmez.
+- Eşitleme tek yönlüdür (Drive → öğrenci). Öğrencinin yerel kopyada yaptığı değişiklik Drive'a gitmez ve bir sonraki eşitlemede yerine Drive'daki sürüm gelir.
+
+**Kurulum (yönetim panelinde ☁ Drive)**
+1. Bir Google Cloud projesi hazırlayın (bir kez yapılır):
+   - Drive API'yi etkinleştirin.
+   - "OAuth izin ekranı"nı yapılandırın.
+   - "Masaüstü uygulaması" türünde bir OAuth istemci kimliği oluşturun.
+   - Harici izin ekranında yayın durumunu **Üretimde** yapın. "Test" durumunda Google bağlantıyı 7 günde bir düşürür.
+2. İstemci kimliğini, gizli anahtarı ve okulun Google hesabının e-postasını girip **Google ile bağlan**'a basın. Tarayıcıda bu hesapla giriş yapıp izin verin. Google, uygulamanın doğrulanmadığına dair bir uyarı gösterebilir; kendi projeniz olduğu için devam edebilirsiniz.
+3. Bağlanınca Drive'da otomatik olarak şu klasörler oluşturulur: `Lab Kilit Paylaşım`, altında `Tüm Sınıflar` ve her grup için bir klasör. Yeni grup eklediğinizde **Klasörleri oluştur / güncelle**'ye basın. Var olan bir Drive klasörünü bağlantısıyla da ekleyebilirsiniz.
+4. **Öğretmenler** bölümünden öğretmenlerin Google e-postalarını ekleyin. Öğretmenlere klasörde düzenleyici yetkisi verilir ve Google bilgilendirme e-postası gönderir.
+
+Bağlantıyı kestiğinizde veya eşitlemeyi kapattığınızda öğrenci bilgisayarlarındaki Drive dosyaları kaldırılır.
 
 ## Ağ mimarisi
 
