@@ -38,6 +38,7 @@ pub fn run() {
 
     let vb = egui::ViewportBuilder::default()
         .with_title("Lab Kilit - Ders Sayacı")
+        .with_icon(crate::app_icon())
         .with_inner_size(SIZE)
         .with_resizable(false)
         .with_decorations(false)

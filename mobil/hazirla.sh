@@ -18,3 +18,6 @@ if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then
 fi
 
 flutter pub get
+
+# Uygulama simgesi (pubspec.yaml içindeki flutter_launcher_icons ayarlarından)
+dart run flutter_launcher_icons

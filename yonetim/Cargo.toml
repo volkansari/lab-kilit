@@ -17,6 +17,9 @@ image.workspace = true
 # Google Drive API (HTTPS, rustls)
 ureq = { version = "2", features = ["json"] }
 
+[build-dependencies]
+winresource = "0.1"
+
 [package.metadata.deb]
 maintainer = "Lab Kilit <volkansari40@gmail.com>"
 copyright = "2026, Lab Kilit"
@@ -31,4 +34,10 @@ Laboratuvardaki istemcileri kilitleyebilir, açabilir, izleyebilir ve yönetebil
 assets = [
     ["target/release/lab-yonetim", "/usr/bin/lab-yonetim", "755"],
     ["../packaging/linux/lab-yonetim.desktop", "/usr/share/applications/lab-yonetim.desktop", "644"],
+    ["../assets/ikon/lab-kilit-32.png", "/usr/share/icons/hicolor/32x32/apps/lab-yonetim.png", "644"],
+    ["../assets/ikon/lab-kilit-48.png", "/usr/share/icons/hicolor/48x48/apps/lab-yonetim.png", "644"],
+    ["../assets/ikon/lab-kilit-64.png", "/usr/share/icons/hicolor/64x64/apps/lab-yonetim.png", "644"],
+    ["../assets/ikon/lab-kilit-128.png", "/usr/share/icons/hicolor/128x128/apps/lab-yonetim.png", "644"],
+    ["../assets/ikon/lab-kilit-256.png", "/usr/share/icons/hicolor/256x256/apps/lab-yonetim.png", "644"],
+    ["../assets/ikon/lab-kilit-512.png", "/usr/share/icons/hicolor/512x512/apps/lab-yonetim.png", "644"],
 ]

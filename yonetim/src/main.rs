@@ -36,6 +36,7 @@ fn main() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lab Kilit - Yönetim")
+            .with_icon(crate::app_icon())
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 560.0]),
         ..Default::default()
@@ -48,4 +49,10 @@ fn main() {
         eprintln!("Arayüz başlatılamadı: {e}");
         eprintln!("Grafik arayüz olmadan çalıştırmak için: lab-yonetim --konsol");
     }
+}
+
+/// Pencerelerin ve görev çubuğunun simgesi (Lab Kilit penguen simgesi).
+pub fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
+    let (rgba, width, height) = lab_common::ikon::rgba().unwrap_or_default();
+    std::sync::Arc::new(eframe::egui::IconData { rgba, width, height })
 }

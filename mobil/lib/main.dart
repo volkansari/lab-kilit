@@ -34,7 +34,7 @@ class AboutPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          Icon(Icons.lock_open, size: 64, color: Theme.of(context).colorScheme.primary),
+          Center(child: Image.asset('assets/ikon/lab-kilit-256.png', width: 112, height: 112)),
           const SizedBox(height: 12),
           Text('Lab Kilit Mobil', style: t.headlineSmall, textAlign: TextAlign.center),
           Text('Sürüm $appVersion', style: t.bodyMedium, textAlign: TextAlign.center),

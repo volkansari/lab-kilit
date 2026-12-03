@@ -27,6 +27,9 @@ windows-sys = { version = "0.59", features = [
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb = "0.13"
 
+[build-dependencies]
+winresource = "0.1"
+
 [package.metadata.deb]
 maintainer = "Lab Kilit <volkansari40@gmail.com>"
 copyright = "2026, Lab Kilit"
@@ -42,4 +45,10 @@ assets = [
     ["target/release/lab-istemci", "/usr/bin/lab-istemci", "755"],
     ["../packaging/linux/lab-kilit-autostart.desktop", "/etc/xdg/autostart/lab-kilit.desktop", "644"],
     ["../packaging/linux/lab-kilit-gonder.desktop", "/usr/share/applications/lab-kilit-gonder.desktop", "644"],
+    ["../assets/ikon/lab-kilit-32.png", "/usr/share/icons/hicolor/32x32/apps/lab-kilit.png", "644"],
+    ["../assets/ikon/lab-kilit-48.png", "/usr/share/icons/hicolor/48x48/apps/lab-kilit.png", "644"],
+    ["../assets/ikon/lab-kilit-64.png", "/usr/share/icons/hicolor/64x64/apps/lab-kilit.png", "644"],
+    ["../assets/ikon/lab-kilit-128.png", "/usr/share/icons/hicolor/128x128/apps/lab-kilit.png", "644"],
+    ["../assets/ikon/lab-kilit-256.png", "/usr/share/icons/hicolor/256x256/apps/lab-kilit.png", "644"],
+    ["../assets/ikon/lab-kilit-512.png", "/usr/share/icons/hicolor/512x512/apps/lab-kilit.png", "644"],
 ]

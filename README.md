@@ -1,3 +1,5 @@
+<img src="assets/ikon/lab-kilit-128.png" width="96" align="right" alt="Lab Kilit simgesi">
+
 # Lab Kilit — Bilgisayar Laboratuvarı Kontrol Sistemi (Rust)
 
 Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yönetim sistemi.
@@ -251,6 +253,8 @@ yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
 installer/ Inno Setup betiği (LabKilit-Setup.exe)
 packaging/ Linux .desktop dosyaları (deb paketleri için)
 mobil/     Lab Kilit Mobil: 5 haneli kod üreten Flutter uygulaması (Android, iOS)
+assets/ikon/ uygulama simgesi (penguen ve asma kilit); ciz.ps1 ile yeniden çizilir:
+           powershell -ExecutionPolicy Bypass -File assetsikon	z.ps1
 istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, lesson_timer.rs ders sayacı, popup.rs bildirim,
            transfer_ui.rs dosya gönderme, platform.rs Windows/Linux işlemleri
 ```

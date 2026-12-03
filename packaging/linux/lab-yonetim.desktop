@@ -3,6 +3,6 @@ Type=Application
 Name=Lab Kilit Yönetim
 Comment=Bilgisayar laboratuvarı yönetim paneli
 Exec=/usr/bin/lab-yonetim
-Icon=preferences-system-network
+Icon=lab-yonetim
 Terminal=false
 Categories=Education;Network;

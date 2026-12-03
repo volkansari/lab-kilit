@@ -44,6 +44,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 LicenseFile=..\LICENSE
+SetupIconFile=..\assets\ikon\lab-kilit.ico
 UninstallDisplayIcon={app}\lab-yonetim.exe
 UninstallDisplayName={#AppName}
 CloseApplications=yes

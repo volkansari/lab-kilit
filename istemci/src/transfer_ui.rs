@@ -39,7 +39,7 @@ fn fetch() -> Result<CtrlResp, String> {
 
 pub fn run(files: Vec<PathBuf>) {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Lab Kilit - Dosya Gönder").with_inner_size([560.0, 600.0]),
+        viewport: egui::ViewportBuilder::default().with_title("Lab Kilit - Dosya Gönder").with_icon(crate::app_icon()).with_inner_size([560.0, 600.0]),
         centered: true,
         ..Default::default()
     };

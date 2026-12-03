@@ -133,6 +133,7 @@ jobs:
           grep -q '"group": "10-A"' /etc/lab-kilit/kurulum.json
           test -f /etc/xdg/autostart/lab-kilit.desktop
           test -x /usr/bin/lab-istemci && test -x /usr/bin/lab-yonetim
+          test -f /usr/share/icons/hicolor/256x256/apps/lab-kilit.png && test -f /usr/share/icons/hicolor/256x256/apps/lab-yonetim.png
           sudo sh "$RUN" --kaldir --sessiz
           if dpkg -s lab-istemci >/dev/null 2>&1; then echo "lab-istemci kaldırılmadı"; exit 1; fi
           test ! -f /etc/lab-kilit/kurulum.json
@@ -210,6 +211,7 @@ jobs:
             grep -q "\"server\": \"10.0.0.5\"" /etc/lab-kilit/kurulum.json
             test -f /etc/xdg/autostart/lab-kilit.desktop
             test -x /usr/bin/lab-istemci && test -x /usr/bin/lab-yonetim
+            test -f /usr/share/icons/hicolor/256x256/apps/lab-kilit.png && test -f /usr/share/icons/hicolor/256x256/apps/lab-yonetim.png
             /usr/bin/lab-istemci --help | head -1
             sh "$RUN" --kaldir --sessiz
             if dpkg -s lab-istemci >/dev/null 2>&1; then echo "lab-istemci kaldırılmadı"; exit 1; fi

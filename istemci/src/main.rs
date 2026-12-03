@@ -53,3 +53,9 @@ fn main() {
         }
     }
 }
+
+/// Pencerelerin ve görev çubuğunun simgesi (Lab Kilit penguen simgesi).
+pub fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
+    let (rgba, width, height) = lab_common::ikon::rgba().unwrap_or_default();
+    std::sync::Arc::new(eframe::egui::IconData { rgba, width, height })
+}

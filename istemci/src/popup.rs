@@ -24,7 +24,7 @@ pub fn run() {
         require_approval: false,
     });
 
-    let mut vb = egui::ViewportBuilder::default().with_title(format!("Lab Kilit - {}", data.title)).with_always_on_top();
+    let mut vb = egui::ViewportBuilder::default().with_title(format!("Lab Kilit - {}", data.title)).with_icon(crate::app_icon()).with_always_on_top();
     match data.size {
         Some(size) => match size.dims() {
             Some(d) => vb = vb.with_inner_size(d),

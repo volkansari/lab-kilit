@@ -42,6 +42,7 @@ pub fn run() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lab Kilit")
+            .with_icon(crate::app_icon())
             .with_fullscreen(true)
             .with_decorations(false)
             .with_always_on_top()
