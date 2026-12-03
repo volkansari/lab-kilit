@@ -19,6 +19,16 @@ void main() {
     expect(isValidSecret('ABCD-EFGH-JKLM-NPQ0'), isFalse);
   });
 
+  test('anahtar sorunları açıklanır', () {
+    expect(secretProblem('ABCD-EFGH-JKLM-NPQR'), isNull);
+    expect(secretProblem('abcd efgh jklm npqr'), isNull);
+    expect(secretProblem('ABCD-EFGH-JKLM'), contains('12 karakter'));
+    expect(secretProblem('ABCD-EFGH-JKLM-NPQ0'), contains('0'));
+    // Türkçe klavyedeki i/ı/İ, anahtarda olmayan I olarak bildirilir.
+    expect(upperInput('ışİ'), 'II');
+    expect(secretProblem('ABCD-EFGH-JKLM-NPQı'), contains('I'));
+  });
+
   test('kod 5 hane', () {
     for (var s = 0; s < 200; s++) {
       expect(codeAt('ZZZZ-2345-6789-ABCD', s).length, 5);

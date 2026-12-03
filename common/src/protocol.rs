@@ -50,4 +50,6 @@ pub enum ToClient {
     StopDesktop,
     /// Mobil kod doğrulama sonucu. Geçerliyse `teacher` doludur ve istemci kilidi açar.
     MobileCodeResult { ok: bool, teacher: Option<String>, message: String },
+    /// Zili hemen çal (yönetim panelinden deneme / elle zil).
+    Bell,
 }

@@ -12,6 +12,7 @@ mod agent;
 mod config;
 mod drive_sync;
 mod ipc;
+mod lesson_timer;
 mod lock_ui;
 mod platform;
 mod popup;
@@ -32,6 +33,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("lock-ui") => lock_ui::run(),
         Some("popup") => popup::run(),
+        Some("sayac") => lesson_timer::run(),
         Some("gonder") | Some("send") => transfer_ui::run(args.iter().skip(1).map(std::path::PathBuf::from).collect()),
         Some("kur") | Some("install") => platform::install_autostart(),
         Some("kaldir") | Some("uninstall") => platform::uninstall_autostart(),

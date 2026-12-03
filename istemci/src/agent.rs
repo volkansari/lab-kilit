@@ -14,7 +14,7 @@ use lab_common::models::{ClientBundle, IdleAction, KeyKind, PeerInfo, Settings};
 use lab_common::net::{connect, read_frame, write_frame};
 use lab_common::protocol::{ToClient, ToServer};
 use lab_common::transfer::{self, SecretFn};
-use lab_common::util::incoming_dir;
+use lab_common::util::{countdown, incoming_dir};
 use lab_common::{discovery, CLIENT_FILE_PORT, LOCAL_CTRL_PORT, SERVER_PORT, VERSION};
 use sysinfo::System;
 
@@ -34,6 +34,9 @@ pub struct Agent {
     peers: Vec<PeerInfo>,
     lock_child: Option<(Child, ChildStdin)>,
     last_spawn: Option<Instant>,
+    /// Ders sayacı penceresi (kilit açıkken)
+    timer_child: Option<(Child, ChildStdin)>,
+    last_timer_spawn: Option<Instant>,
     last_minute: Option<(NaiveDate, u32)>,
     idle_action_done: bool,
     tm_disabled: bool,
@@ -81,6 +84,7 @@ impl Agent {
             self.usb_unlocked_hash = None;
             self.idle_action_done = false;
             self.last_spawn = None;
+            self.kill_timer();
             if self.settings().disable_task_manager {
                 platform::set_task_manager(false);
                 self.tm_disabled = true;
@@ -165,6 +169,67 @@ impl Agent {
         }
     }
 
+    fn lessons(&self) -> Vec<lab_common::models::Lesson> {
+        self.cfg.bundle.as_ref().map(|b| b.lessons.clone()).unwrap_or_default()
+    }
+
+    /// Ders sayacı penceresini gerektiğinde açar, gerekmiyorsa kapatır:
+    /// kilit açık, ayar açık ve şu an ders ya da teneffüs ise gösterilir.
+    fn update_timer(&mut self) {
+        let lessons = self.lessons();
+        let want = !self.locked
+            && self.settings().show_lesson_timer
+            && countdown(&lessons, lab_common::util::now_secs()).is_some();
+        if !want {
+            self.kill_timer();
+            return;
+        }
+        if let Some((child, _)) = &mut self.timer_child {
+            if matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            self.timer_child = None;
+        }
+        // Kapatılırsa (ör. Alt+F4) bir süre sonra yeniden açılır.
+        if self.last_timer_spawn.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
+            return;
+        }
+        self.last_timer_spawn = Some(Instant::now());
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lab-istemci"));
+        match Command::new(exe).arg("sayac").stdin(Stdio::piped()).stdout(Stdio::null()).spawn() {
+            Ok(mut child) => match child.stdin.take() {
+                Some(stdin) => {
+                    self.timer_child = Some((child, stdin));
+                    self.push_timer_lessons();
+                }
+                None => {
+                    let _ = child.kill();
+                }
+            },
+            Err(e) => eprintln!("Ders sayacı başlatılamadı: {e}"),
+        }
+    }
+
+    fn push_timer_lessons(&mut self) {
+        let line = serde_json::to_string(&self.lessons()).unwrap_or_default();
+        let mut dead = false;
+        if let Some((_, stdin)) = &mut self.timer_child {
+            dead = writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err();
+        }
+        if dead {
+            self.kill_timer();
+        }
+    }
+
+    fn kill_timer(&mut self) {
+        if let Some((mut child, _)) = self.timer_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        // Kilit açılınca sayaç beklemeden gelsin.
+        self.last_timer_spawn = None;
+    }
+
     fn apply_bundle(&mut self, b: ClientBundle) {
         if !b.group.is_empty() {
             self.cfg.group = b.group.clone();
@@ -172,6 +237,7 @@ impl Agent {
         self.cfg.bundle = Some(b);
         self.cfg.save();
         self.push_lock_state();
+        self.push_timer_lessons();
     }
 
     fn resolved_peers(&self) -> Vec<PeerInfo> {
@@ -269,6 +335,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         peers: Vec::new(),
         lock_child: None,
         last_spawn: None,
+        timer_child: None,
+        last_timer_spawn: None,
         last_minute: None,
         idle_action_done: false,
         tm_disabled: false,
@@ -546,6 +614,10 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.last_desktop_frame = None;
             a.log(format!("Uzak masaüstü izleme başladı ({} FPS)", a.desktop_fps));
         }
+        ToClient::Bell => {
+            a.log("🔔 Zil çalındı (yönetim panelinden)");
+            lab_common::bell::play();
+        }
         ToClient::StopDesktop => {
             a.desktop_fps = 0;
             a.last_desktop_frame = None;
@@ -565,6 +637,7 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
         if a.locked {
             a.ensure_lock_ui(me);
         }
+        a.update_timer();
 
         if a.desktop_fps > 0 {
             let interval_ms = 1000 / a.desktop_fps as u64;
@@ -595,8 +668,13 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
                         platform::scheduled_shutdown();
                     }
                 }
-                let lessons = a.cfg.bundle.as_ref().map(|b| b.lessons.clone()).unwrap_or_default();
-                if settings.lock_at_lesson_end && !a.locked && lessons.iter().any(|l| l.end_min == minute) {
+                let lessons = a.lessons();
+                let ends = lessons.iter().any(|l| l.end_min == minute);
+                let starts = lessons.iter().any(|l| l.start_min == minute);
+                if (settings.bell_at_lesson_end && ends) || (settings.bell_at_lesson_start && starts) {
+                    lab_common::bell::play();
+                }
+                if settings.lock_at_lesson_end && !a.locked && ends {
                     a.log("Ders bitti, bilgisayar kilitlendi");
                     a.set_locked(me, true, None);
                 }

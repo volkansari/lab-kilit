@@ -29,7 +29,9 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata ve güç komutlarına ulaşılır. Alt çubukta grup filtresi vardır.
 
 **İstemci**
-- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders (10:00-10:40)" ya da "Teneffüs" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
+- **Ders sayacı:** Kilit açıkken ekranın sağ üst köşesinde dersin bitimine (teneffüste sonraki derse) kalan süreyi gösteren küçük, her zaman üstte, sürüklenebilir bir pencere. Son 5 dakikada turuncuya döner.
 - Kilit, öğretmenin telefonundaki **Lab Kilit Mobil** uygulamasının ürettiği **5 haneli kodla**, **USB anahtar** takılarak veya yönetim panelinden açılır. Şifreyle giriş yoktur. 5 hatalı denemeden sonra 30 saniye bekletilir; yönetim bilgisayarı da bir bilgisayardan dakikada en fazla 5 hatalı kod kabul eder.
 - Windows'ta kilitliyken Win tuşu, Alt+Tab, Alt+F4, Alt+Esc ve Ctrl+Esc engellenir; Görev Yöneticisi kapatılır. Kilit ekranı zorla kapatılırsa ajan 2 saniye içinde yeniden açar.
 - Sunucuya ulaşılamasa da son alınan anahtarlarla çevrimdışı açılabilir.
@@ -249,7 +251,7 @@ yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
 installer/ Inno Setup betiği (LabKilit-Setup.exe)
 packaging/ Linux .desktop dosyaları (deb paketleri için)
 mobil/     Lab Kilit Mobil: 5 haneli kod üreten Flutter uygulaması (Android, iOS)
-istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, popup.rs bildirim,
+istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, lesson_timer.rs ders sayacı, popup.rs bildirim,
            transfer_ui.rs dosya gönderme, platform.rs Windows/Linux işlemleri
 ```
 

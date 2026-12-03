@@ -115,6 +115,59 @@ pub fn lesson_status(lessons: &[Lesson], now: u32) -> LessonStatus {
     LessonStatus::AfterSchool
 }
 
+/// Gece yarısından beri geçen saniye (yerel saat).
+pub fn now_secs() -> u32 {
+    Local::now().num_seconds_from_midnight()
+}
+
+/// Ders sayacı: şu anki dersin bitimine ya da teneffüste sonraki derse kalan süre.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Countdown {
+    /// "3. Ders" veya "Teneffüs"
+    pub title: String,
+    /// "Dersin bitimine" veya "4. derse"
+    pub label: String,
+    /// Kalan saniye
+    pub remaining: u32,
+    pub in_lesson: bool,
+}
+
+impl Countdown {
+    /// Kilit ekranı gibi tek satırlık yerler için: "3. Ders — dersin bitimine 12:34"
+    pub fn text(&self) -> String {
+        format!("{} — {} {}", self.title, self.label.to_lowercase(), fmt_remaining(self.remaining))
+    }
+}
+
+/// Okul saatleri dışında (ilk dersten önce, son dersten sonra) veya ders programı yoksa `None`.
+pub fn countdown(lessons: &[Lesson], now_secs: u32) -> Option<Countdown> {
+    match lesson_status(lessons, now_secs / 60) {
+        LessonStatus::Lesson { no, end, .. } => Some(Countdown {
+            title: format!("{no}. Ders"),
+            label: "Dersin bitimine".into(),
+            remaining: (end * 60).saturating_sub(now_secs),
+            in_lesson: true,
+        }),
+        LessonStatus::Break { next_no, next_start } => Some(Countdown {
+            title: "Teneffüs".into(),
+            label: format!("{next_no}. derse"),
+            remaining: (next_start * 60).saturating_sub(now_secs),
+            in_lesson: false,
+        }),
+        _ => None,
+    }
+}
+
+/// 754 -> "12:34", 3725 -> "1:02:05"
+pub fn fmt_remaining(secs: u32) -> String {
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
 pub fn human_size(n: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
@@ -144,6 +197,24 @@ pub fn open_path(p: &Path) {
 mod tests {
     use super::*;
     use crate::models::default_lessons;
+
+    #[test]
+    fn countdown_values() {
+        let l = default_lessons(); // 1. ders 08:30-09:10, 2. ders 09:20-10:00
+        assert_eq!(countdown(&l, 500 * 60), None);
+        let c = countdown(&l, 515 * 60 + 30).unwrap();
+        assert!(c.in_lesson);
+        assert_eq!(c.title, "1. Ders");
+        assert_eq!(c.remaining, (550 - 515) * 60 - 30);
+        assert_eq!(c.text(), "1. Ders — dersin bitimine 34:30");
+        let c = countdown(&l, 552 * 60).unwrap();
+        assert!(!c.in_lesson);
+        assert_eq!(c.label, "2. derse");
+        assert_eq!(c.remaining, 8 * 60);
+        assert_eq!(countdown(&l, 23 * 3600), None);
+        assert_eq!(fmt_remaining(754), "12:34");
+        assert_eq!(fmt_remaining(3725), "1:02:05");
+    }
 
     #[test]
     fn status() {

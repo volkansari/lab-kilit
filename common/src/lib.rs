@@ -2,6 +2,7 @@
 //! veri modelleri, ağ protokolü, çerçeveleme, şifreleme yardımcıları,
 //! dosya transferi ve sunucu keşfi.
 
+pub mod bell;
 pub mod crypto;
 pub mod discovery;
 pub mod kurulum;

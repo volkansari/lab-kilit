@@ -173,6 +173,12 @@ pub struct Settings {
     pub show_clock: bool,
     pub show_announcements: bool,
     pub show_lesson_status: bool,
+    /// Ders bitiminde öğrenci bilgisayarlarında zil çalsın.
+    pub bell_at_lesson_end: bool,
+    /// Ders başlangıcında da zil çalsın.
+    pub bell_at_lesson_start: bool,
+    /// Kilit açıkken ekranın köşesinde dersin bitimine kalan süre gösterilsin.
+    pub show_lesson_timer: bool,
     /// Çalışması engellenen programlar (ör. "steam.exe").
     pub blocked_processes: Vec<String>,
 }
@@ -197,6 +203,9 @@ impl Default for Settings {
             show_clock: true,
             show_announcements: true,
             show_lesson_status: true,
+            bell_at_lesson_end: true,
+            bell_at_lesson_start: false,
+            show_lesson_timer: true,
             blocked_processes: Vec::new(),
         }
     }

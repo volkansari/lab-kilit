@@ -14,6 +14,7 @@ const HELP: &str = "Komutlar:
   liste                         bilgisayarları listele
   kilitle [hepsi|ad]            kilitle
   ac [hepsi|ad]                 kilidi aç
+  zil [hepsi|ad]                zili şimdi çal
   mesaj <metin>                 tüm çevrimiçi bilgisayarlara mesaj
   dosya <yol>                   dosyayı tüm çevrimiçi bilgisayarlara gönder
   calistir <komut>              tüm çevrimiçi bilgisayarlarda program aç
@@ -62,6 +63,7 @@ pub fn run(sh: SharedRef) {
             }
             "kilitle" => println!("{} bilgisayar kilitleniyor", s.send_to(&targets(&s, rest), ToClient::Lock)),
             "ac" => println!("{} bilgisayarın kilidi açılıyor", s.send_to(&targets(&s, rest), ToClient::Unlock)),
+            "zil" => println!("{} bilgisayarda zil çalıyor", s.send_to(&targets(&s, rest), ToClient::Bell)),
             "mesaj" => println!(
                 "{} bilgisayara gönderildi",
                 s.send_to(&targets(&s, ""), ToClient::Message { title: "Öğretmen Mesajı".into(), body: rest.into() })

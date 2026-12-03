@@ -35,7 +35,7 @@ impl SettingsWin {
         dialog(ctx, "Ayarlar", &mut open, [660.0, 640.0]).show(ctx, |ui| {
             tab_bar(ui, &mut self.tab, &["⚙ Genel", "🔒 Kilit Ekranı", "⛔ Engellenenler", "👥 Gruplar", "🌐 Ağ"]);
             egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| match self.tab {
-                0 => self.general(ui),
+                0 => self.general(ui, sh),
                 1 => self.lock_screen(ui),
                 2 => self.blocked(ui),
                 3 => self.groups_tab(ui),
@@ -62,7 +62,7 @@ impl SettingsWin {
         self.open = open && self.open;
     }
 
-    fn general(&mut self, ui: &mut egui::Ui) {
+    fn general(&mut self, ui: &mut egui::Ui, sh: &SharedRef) {
         section(ui, "Otomatik Kapanma", |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::DragValue::new(&mut self.s.idle_minutes).range(1..=600));
@@ -96,6 +96,27 @@ impl SettingsWin {
             ui.checkbox(&mut self.s.lock_at_lesson_end, "Her ders bitiminde (teneffüste) otomatik kilitlensin");
             ui.checkbox(&mut self.s.lock_on_usb_removal, "USB anahtarla açılan bilgisayar, USB çıkarılınca tekrar kilitlensin");
             ui.checkbox(&mut self.s.disable_task_manager, "Kilitliyken Görev Yöneticisi engellensin (Windows)");
+        });
+        section(ui, "Ders Zili ve Sayaç", |ui| {
+            ui.checkbox(&mut self.s.bell_at_lesson_end, "Ders bitiminde öğrenci bilgisayarlarında zil çalsın");
+            ui.checkbox(&mut self.s.bell_at_lesson_start, "Ders başlangıcında da zil çalsın");
+            ui.checkbox(
+                &mut self.s.show_lesson_timer,
+                "Kilit açıkken ekranın köşesinde dersin bitimine kalan süre gösterilsin",
+            );
+            ui.weak("Saatler, ana penceredeki ders programından alınır. Kilit ekranında da kalan süre gösterilir.");
+            ui.horizontal(|ui| {
+                if ui.button("▶ Bu bilgisayarda dinle").clicked() {
+                    lab_common::bell::play();
+                }
+                if ui.button("🔔 Tüm öğrenci bilgisayarlarında şimdi çal").clicked() {
+                    let mut s = lock(sh);
+                    let ids: Vec<String> = s.clients.keys().cloned().collect();
+                    let n = s.send_to(&ids, lab_common::protocol::ToClient::Bell);
+                    s.log(format!("🔔 Zil {n} bilgisayarda çalındı"));
+                    self.msg = Some((true, format!("Zil {n} bilgisayarda çalındı.")));
+                }
+            });
         });
         section(ui, "Dosya Transferi", |ui| {
             ui.checkbox(&mut self.s.allow_peer_transfer, "Öğrenciler kendi aralarında dosya gönderebilsin");

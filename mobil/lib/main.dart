@@ -16,6 +16,45 @@ import 'totp.dart';
 
 void main() => runApp(const LabKilitApp());
 
+/// Sürüm, derlemede `--dart-define=APP_VERSION=x.y.z` ile verilir.
+const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.4.0');
+
+void showAboutPage(BuildContext context) {
+  Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AboutPage()));
+}
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Hakkında')),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Icon(Icons.lock_open, size: 64, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 12),
+          Text('Lab Kilit Mobil', style: t.headlineSmall, textAlign: TextAlign.center),
+          Text('Sürüm $appVersion', style: t.bodyMedium, textAlign: TextAlign.center),
+          const SizedBox(height: 24),
+          const Text(
+            'Öğretmene yönetim panelinde verilen mobil anahtarla her 30 saniyede değişen '
+            '5 haneli kilit açma kodunu üretir. Uygulama internet bağlantısı kullanmaz; '
+            'telefonun saatinin doğru olması yeterlidir.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 32),
+          const Text('Developed by Volkan Sarı with AI assistance.', textAlign: TextAlign.center),
+          const SizedBox(height: 4),
+          const Text('Licensed under MIT.', textAlign: TextAlign.center),
+        ],
+      ),
+    );
+  }
+}
+
 class LabKilitApp extends StatelessWidget {
   const LabKilitApp({super.key});
 
@@ -117,7 +156,16 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Lab Kilit Mobil')),
+      appBar: AppBar(
+        title: const Text('Lab Kilit Mobil'),
+        actions: [
+          IconButton(
+            tooltip: 'Hakkında',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showAboutPage(context),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addKey,
         icon: const Icon(Icons.add),
@@ -250,16 +298,14 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
   }
 
   void _save() {
-    final name = _name.text.trim();
-    final secret = _secret.text;
-    if (name.isEmpty) {
-      setState(() => _error = 'Bir ad girin (ör. okulun veya laboratuvarın adı).');
+    final secret = upperInput(_secret.text);
+    final problem = secretProblem(secret);
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
-    if (!isValidSecret(secret)) {
-      setState(() => _error = 'Anahtar 16 karakter olmalı (ör. ABCD-EFGH-JKLM-NPQR). Lütfen kontrol edin.');
-      return;
-    }
+    // Ad isteğe bağlıdır; boş bırakılırsa varsayılan ad kullanılır.
+    final name = _name.text.trim().isEmpty ? 'Lab Kilit' : _name.text.trim();
     Navigator.pop(context, MobileKey(name, formatSecret(secret)));
   }
 
@@ -273,17 +319,23 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
           children: [
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: 'Ad', hintText: 'ör. Bilişim Lab 1'),
+              decoration: const InputDecoration(labelText: 'Ad (isteğe bağlı)', hintText: 'ör. Bilişim Lab 1'),
               textCapitalization: TextCapitalization.words,
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _secret,
-              decoration: const InputDecoration(labelText: 'Mobil anahtar', hintText: 'ABCD-EFGH-JKLM-NPQR'),
+              decoration: InputDecoration(
+                labelText: 'Mobil anahtar',
+                hintText: 'ABCD-EFGH-JKLM-NPQR',
+                helperText: '${upperInput(_secret.text).length}/16 karakter (tireler sayılmaz)',
+              ),
               textCapitalization: TextCapitalization.characters,
+              keyboardType: TextInputType.visiblePassword,
               autocorrect: false,
               enableSuggestions: false,
               style: const TextStyle(fontFamily: 'monospace', letterSpacing: 2),
+              onChanged: (_) => setState(() => _error = null),
               onSubmitted: (_) => _save(),
             ),
             if (_error != null) ...[

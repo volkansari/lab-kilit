@@ -174,7 +174,7 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          flutter build apk --release --build-name="$VERSION" --build-number="${{ github.run_number }}"
+          flutter build apk --release --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION" --build-number="${{ github.run_number }}"
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/LabKilitMobil-$VERSION.apk"
           cd ../dist && sha256sum *.apk > ANDROID-SHA256SUMS.txt
@@ -208,7 +208,7 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="${{ github.run_number }}"
+          flutter build ios --release --no-codesign --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION" --build-number="${{ github.run_number }}"
           mkdir -p Payload ../dist
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr "../dist/LabKilitMobil-$VERSION-unsigned.ipa" Payload

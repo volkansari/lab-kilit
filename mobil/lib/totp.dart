@@ -19,6 +19,31 @@ const String secretAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 String normalizeSecret(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
 
+/// Kullanıcının yazdığı metni büyük harfe çevirir; Türkçe klavyenin İ/ı/i harflerini I yapar
+/// (anahtarda I olmadığı için hata mesajında gösterilir, sessizce silinmez).
+String upperInput(String s) => s
+    .replaceAll('İ', 'I')
+    .replaceAll('ı', 'I')
+    .replaceAll('i', 'I')
+    .toUpperCase()
+    .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// Anahtardaki sorunu açıklar; geçerliyse null.
+String? secretProblem(String s) {
+  final n = upperInput(s);
+  final bad = n.split('').where((c) => !secretAlphabet.contains(c)).toSet().toList()..sort();
+  if (bad.isNotEmpty) {
+    return 'Anahtarda şu karakter(ler) bulunmaz: ${bad.join(', ')}. '
+        'Lab Kilit anahtarlarında 0 (sıfır), 1 (bir), I ve O kullanılmaz; '
+        'büyük olasılıkla benzer bir harf/rakam yanlış okundu (ör. 0 yerine D veya Q, 1 yerine L). '
+        'Anahtarı yönetim panelinde tekrar kontrol edin.';
+  }
+  if (n.length != 16) {
+    return 'Anahtar 16 karakter olmalı, şu an ${n.length} karakter var.';
+  }
+  return null;
+}
+
 /// Anahtarı 4'lü gruplar hâlinde gösterir: ABCD-EFGH-JKLM-NPQR
 String formatSecret(String s) {
   final n = normalizeSecret(s);

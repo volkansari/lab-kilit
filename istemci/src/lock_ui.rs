@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use eframe::egui::{self, vec2, Align2, Color32, FontId, RichText};
 use lab_common::models::KeyKind;
-use lab_common::util::{lesson_status, now_min, tr_date};
+use lab_common::util::{countdown, lesson_status, now_min, now_secs, tr_date};
 
 use crate::ipc::{LockIn, LockOut, LockScreenData};
 
@@ -197,7 +197,9 @@ impl eframe::App for LockApp {
                     ui.label(RichText::new(tr_date(now.date_naive())).size(22.0).color(light));
                 }
                 if s.show_lesson_status {
-                    let st = lesson_status(&d.lessons, now_min()).text();
+                    let st = countdown(&d.lessons, now_secs())
+                        .map(|c| c.text())
+                        .unwrap_or_else(|| lesson_status(&d.lessons, now_min()).text());
                     if !st.is_empty() {
                         ui.add_space(6.0);
                         ui.label(RichText::new(st).size(20.0).color(Color32::from_rgb(255, 214, 102)));
