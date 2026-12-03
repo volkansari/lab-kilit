@@ -272,7 +272,6 @@ pub struct RemoteFile {
     pub id: String,
     pub name: String,
     pub mime: String,
-    pub size: u64,
     pub md5: String,
     pub modified: String,
 }
@@ -410,7 +409,6 @@ impl DriveApi {
                     id: f["id"].as_str().unwrap_or_default().into(),
                     name: f["name"].as_str().unwrap_or_default().into(),
                     mime: f["mimeType"].as_str().unwrap_or_default().into(),
-                    size: f["size"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
                     md5: f["md5Checksum"].as_str().unwrap_or_default().into(),
                     modified: f["modifiedTime"].as_str().unwrap_or_default().into(),
                 });
@@ -866,14 +864,14 @@ mod tests {
     use super::*;
 
     fn rf(id: &str, name: &str, mime: &str) -> RemoteFile {
-        RemoteFile { id: id.into(), name: name.into(), mime: mime.into(), size: 1, md5: format!("md5-{id}"), modified: "t".into() }
+        RemoteFile { id: id.into(), name: name.into(), mime: mime.into(), md5: format!("md5-{id}"), modified: "t".into() }
     }
 
     #[test]
     fn b64url_rfc7636() {
         // RFC 7636 Ek B örneği
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-        assert_eq!(b64url(&sha256(verifier.as_bytes())), "E9Melhoa2OwvFrEMTJguCHaoeKt8URWbjjYkd0Jd5Uw");
+        assert_eq!(b64url(&sha256(verifier.as_bytes())), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
         assert_eq!(b64url(b"f"), "Zg");
         assert_eq!(b64url(b"fo"), "Zm8");
         assert_eq!(b64url(b"foo"), "Zm9v");
