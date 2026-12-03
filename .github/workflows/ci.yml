@@ -30,6 +30,42 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --workspace --all-targets
 
+  linux-setup-x11:
+    name: Debian setup X11 wizard
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax
+        run: sh -n packaging/linux/kurulum.sh
+      - name: GDM -> X11 and back
+        run: |
+          S=packaging/linux/kurulum.sh
+          sudo mkdir -p /etc/X11 /etc/gdm3
+          echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager
+          printf '[daemon]\n#WaylandEnable=false\n\n[security]\n' | sudo tee /etc/gdm3/daemon.conf
+          sudo sh "$S" --x11 --sessiz
+          grep -qx 'WaylandEnable=false' /etc/gdm3/daemon.conf
+          test -f /etc/gdm3/daemon.conf.labkilit-yedek
+          sudo sh "$S" --wayland --sessiz
+          grep -qx '#WaylandEnable=false' /etc/gdm3/daemon.conf
+          test ! -f /etc/gdm3/daemon.conf.labkilit-yedek
+      - name: GDM without the key
+        run: |
+          printf '[daemon]\nAutomaticLoginEnable=false\n' | sudo tee /etc/gdm3/daemon.conf
+          sudo sh packaging/linux/kurulum.sh --x11 --sessiz
+          sed -n '/^\[daemon\]/,/^\[/p' /etc/gdm3/daemon.conf | grep -qx 'WaylandEnable=false'
+      - name: SDDM -> X11 and back
+        run: |
+          S=packaging/linux/kurulum.sh
+          echo /usr/bin/sddm | sudo tee /etc/X11/default-display-manager
+          sudo mkdir -p /usr/share/xsessions
+          printf '[Desktop Entry]\nName=Plasma (X11)\n' | sudo tee /usr/share/xsessions/plasmax11.desktop
+          sudo sh "$S" --x11 --sessiz
+          grep -q 'DisplayServer=x11' /etc/sddm.conf.d/10-labkilit-x11.conf
+          sudo grep -q 'Session=/usr/share/xsessions/plasmax11.desktop' /var/lib/sddm/state.conf
+          sudo sh "$S" --wayland --sessiz
+          test ! -f /etc/sddm.conf.d/10-labkilit-x11.conf
+
   flutter:
     name: Flutter test (Lab Kilit Mobil)
     runs-on: ubuntu-24.04

@@ -13,34 +13,101 @@ pub fn hostname() -> String {
 }
 
 pub fn os_name() -> String {
-    System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into())
+    let os = System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into());
+    // Panelde görünsün: Wayland oturumunda uzak masaüstü ve kilit ekranı kısıtlıdır.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let os = format!("{os} ({})", if is_wayland() { "Wayland" } else { "X11" });
+    os
+}
+
+/// Oturum Wayland mı? (XDG_SESSION_TYPE veya WAYLAND_DISPLAY)
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn is_wayland() -> bool {
+    std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v.eq_ignore_ascii_case("wayland"))
+        || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+/// Wayland oturumunda gösterilen açıklama.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub const WAYLAND_DESKTOP_MSG: &str = "Bu bilgisayar Wayland oturumunda çalışıyor; Wayland, programların ekran görüntüsü \
+almasına izin vermediği için uzak masaüstü çalışmaz. X11'e geçmek için öğrenci bilgisayarında \
+'sudo sh LabKilit-Setup-<sürüm>-amd64.run --x11' çalıştırıp yeniden başlatın \
+(ya da giriş ekranında X11 / Xorg oturumunu seçin).";
+
+/// RGBA piksellerini PNG olarak kodlar.
+fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(|e| format!("PNG hatası: {e}"))?;
+        writer.write_image_data(rgba).map_err(|e| format!("PNG hatası: {e}"))?;
+    }
+    Ok(out)
 }
 
 /// Birincil ekranı PNG olarak yakalar.
 #[cfg(windows)]
-pub fn capture_screen_png() -> Option<(u32, u32, Vec<u8>)> {
+pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
     use screenshots::Screen;
-    use std::io::Cursor;
 
-    let screen = Screen::all().ok()?.into_iter().next()?;
-    let image = screen.capture().ok()?;
-    let width = image.width();
-    let height = image.height();
-    let mut png = Cursor::new(Vec::new());
-    {
-        let mut encoder = png::Encoder::new(&mut png, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(image.as_raw()).ok()?;
-    }
-    let png = png.into_inner();
-    Some((width, height, png))
+    let screen = Screen::all()
+        .map_err(|e| format!("Ekranlar listelenemedi: {e}"))?
+        .into_iter()
+        .next()
+        .ok_or("Ekran bulunamadı.")?;
+    let image = screen.capture().map_err(|e| format!("Ekran görüntüsü yakalanamadı: {e}"))?;
+    let (width, height) = (image.width(), image.height());
+    Ok((width, height, encode_png(width, height, image.as_raw())?))
 }
 
-#[cfg(not(windows))]
-pub fn capture_screen_png() -> Option<(u32, u32, Vec<u8>)> {
-    None
+/// X11 kök penceresinin görüntüsünü alır (Wayland'da çalışmaz).
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ConnectionExt, ImageFormat, ImageOrder};
+
+    if is_wayland() {
+        return Err(WAYLAND_DESKTOP_MSG.into());
+    }
+    let (conn, screen_num) =
+        x11rb::connect(None).map_err(|e| format!("X11 ekranına bağlanılamadı (DISPLAY ayarlı mı?): {e}"))?;
+    let setup = conn.setup();
+    let screen = setup.roots.get(screen_num).ok_or("X11 ekranı bulunamadı.")?;
+    let (w, h) = (screen.width_in_pixels, screen.height_in_pixels);
+    let reply = conn
+        .get_image(ImageFormat::Z_PIXMAP, screen.root, 0, 0, w, h, !0)
+        .map_err(|e| format!("Ekran görüntüsü istenemedi: {e}"))?
+        .reply()
+        .map_err(|e| format!("Ekran görüntüsü alınamadı: {e}"))?;
+    if reply.depth != 24 && reply.depth != 32 {
+        return Err(format!("Desteklenmeyen renk derinliği: {} bit", reply.depth));
+    }
+    let (wu, hu) = (w as usize, h as usize);
+    let stride = reply.data.len() / hu.max(1);
+    if stride < wu * 4 {
+        return Err("Beklenmeyen ekran görüntüsü biçimi.".into());
+    }
+    let lsb = setup.image_byte_order == ImageOrder::LSB_FIRST;
+    let mut rgba = Vec::with_capacity(wu * hu * 4);
+    for row in reply.data.chunks_exact(stride).take(hu) {
+        for px in row[..wu * 4].chunks_exact(4) {
+            // 32 bit piksel: LSB sırada B,G,R,X; MSB sırada X,R,G,B
+            if lsb {
+                rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+            } else {
+                rgba.extend_from_slice(&[px[1], px[2], px[3], 255]);
+            }
+        }
+    }
+    Ok((w as u32, h as u32, encode_png(w as u32, h as u32, &rgba)?))
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
+    Err("Bu işletim sisteminde uzak masaüstü desteklenmiyor.".into())
 }
 
 #[cfg(windows)]

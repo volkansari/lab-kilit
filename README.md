@@ -104,6 +104,25 @@ sudo sh LabKilit-Setup-1.2.0-amd64.run --yardim
 - İstemci tüm kullanıcılar için oturum açılışında başlar (`/etc/xdg/autostart`). Yönetim paneli uygulama menüsüne eklenir.
 - Yalnızca paketleri çıkarmak için: `sh LabKilit-Setup-1.2.0-amd64.run --cikar klasor/`
 
+#### Öğrenci bilgisayarlarında X11 önerilir
+
+Wayland, programların ekran görüntüsü almasına izin vermez ve tam ekran pencereleri sınırlar.
+Bu yüzden **Wayland oturumunda uzak masaüstü çalışmaz** ve kilit ekranı daha kolay atlatılabilir.
+Panelde bilgisayarın işletim sistemi bilgisinin yanında `(Wayland)` veya `(X11)` yazar.
+
+Kurulum programı, öğrenci kurulumunda giriş yöneticisini algılar. Wayland varsayılansa **X11'e geçmeyi önerir**:
+- **GDM** (GNOME; Debian, Ubuntu): `/etc/gdm3/daemon.conf` (Ubuntu'da `custom.conf`) dosyasına `WaylandEnable=false` yazılır.
+- **SDDM** (KDE Plasma): giriş ekranı X11'e alınır ve varsayılan oturum "Plasma (X11)" olur. Gerekirse `kwin-x11` paketi kurulur.
+- **LightDM** (Xfce, MATE, Cinnamon, Pardus): zaten X11 kullanır, değişiklik gerekmez.
+
+Değiştirilen dosyaların yedeği `*.labkilit-yedek` olarak saklanır. Değişiklik yeniden başlatınca geçerli olur.
+```bash
+sudo sh LabKilit-Setup-1.2.0-amd64.run --x11       # yalnızca X11'e geç (paket kurmadan)
+sudo sh LabKilit-Setup-1.2.0-amd64.run --wayland   # geri al
+sudo sh LabKilit-Setup-1.2.0-amd64.run --ogrenci --sessiz --x11   # sessiz kurulum + X11
+```
+GNOME 49 ve sonrası X11 oturumunu kaldırdı. Bu sürümlerde öğrenci bilgisayarlarına Xfce gibi X11 kullanan bir masaüstü kurmanız önerilir (`sudo apt install xfce4 lightdm`).
+
 Paketleri elle kurmak isterseniz:
 ```bash
 sudo apt install ./lab-istemci_*.deb   # öğrenci

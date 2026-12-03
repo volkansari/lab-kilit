@@ -18,6 +18,12 @@
 #   --sessiz           soru sormaz
 #   --cikar <klasör>   yalnızca .deb paketlerini klasöre çıkarır
 #   --kaldir           Lab Kilit'i kaldırır
+#   --x11              giriş ekranını ve masaüstünü X11'e geçirir (tek başına da kullanılabilir)
+#   --x11-yok          öğrenci kurulumunda X11 önerisini sorma
+#   --wayland          --x11 ile yapılan değişikliği geri alır
+#
+# Öğrenci bilgisayarlarında X11 önerilir: Wayland, programların ekran görüntüsü almasına
+# (uzak masaüstü) ve kilit ekranının her zaman üstte kalmasına izin vermez.
 
 set -e
 
@@ -32,12 +38,13 @@ GROUP=""
 SILENT=0
 UNINSTALL=0
 EXTRACT=""
+X11=""   # "" = sor, evet, hayir, geri
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
 while [ $# -gt 0 ]; do
@@ -52,6 +59,9 @@ while [ $# -gt 0 ]; do
     --sessiz|-q) SILENT=1 ;;
     --kaldir) UNINSTALL=1 ;;
     --cikar) shift; EXTRACT="${1:-}" ;;
+    --x11) X11="evet" ;;
+    --x11-yok) X11="hayir" ;;
+    --wayland) X11="geri" ;;
     -h|--help|--yardim) usage; exit 0 ;;
     *) die "Bilinmeyen seçenek: $1 (yardım için --yardim)" ;;
   esac
@@ -78,8 +88,9 @@ fi
 if [ "$(id -u)" -ne 0 ]; then
   if command -v sudo >/dev/null 2>&1; then
     say "Yönetici yetkisi gerekiyor, sudo ile yeniden başlatılıyor..."
+    case "$X11" in evet) X11ARG="--x11" ;; hayir) X11ARG="--x11-yok" ;; geri) X11ARG="--wayland" ;; *) X11ARG="" ;; esac
     exec sudo sh "$0" ${ROLE:+--$ROLE} ${SERVER:+--sunucu "$SERVER"} ${GROUP:+--grup "$GROUP"} \
-      $( [ "$SILENT" -eq 1 ] && echo --sessiz ) $( [ "$UNINSTALL" -eq 1 ] && echo --kaldir )
+      $( [ "$SILENT" -eq 1 ] && echo --sessiz ) $( [ "$UNINSTALL" -eq 1 ] && echo --kaldir ) $X11ARG
   fi
   die "Bu kurulumu root olarak çalıştırın: sudo sh $0"
 fi
@@ -172,7 +183,170 @@ do_uninstall() {
   exit 0
 }
 
+# ---------------------------------------------------------------------------
+# X11 sihirbazı
+# ---------------------------------------------------------------------------
+
+SDDM_CONF=/etc/sddm.conf.d/10-labkilit-x11.conf
+
+# Varsayılan giriş yöneticisi: gdm3, sddm, lightdm, ...
+detect_dm() {
+  dm=""
+  if [ -f /etc/X11/default-display-manager ]; then
+    dm=$(basename "$(cat /etc/X11/default-display-manager)")
+  fi
+  if [ -z "$dm" ] && command -v systemctl >/dev/null 2>&1; then
+    dm=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" .service)
+  fi
+  echo "$dm"
+}
+
+gdm_conf() {
+  for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf /etc/gdm/custom.conf; do
+    [ -f "$f" ] && { echo "$f"; return; }
+  done
+  echo /etc/gdm3/daemon.conf
+}
+
+# Açık bir Wayland oturumu var mı?
+wayland_session_open() {
+  command -v loginctl >/dev/null 2>&1 || return 1
+  for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+    [ "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" = "wayland" ] && return 0
+  done
+  return 1
+}
+
+# X11 oturum dosyası var mı? (GNOME 49 ve sonrası X11 oturumunu kaldırdı)
+has_x11_sessions() {
+  ls /usr/share/xsessions/*.desktop >/dev/null 2>&1
+}
+
+# Giriş yöneticisi Wayland'ı varsayılan olarak mı açıyor? 0 = evet (X11'e geçiş önerilir)
+default_is_wayland() {
+  case "$(detect_dm)" in
+    gdm3|gdm)
+      ! grep -Eq '^[[:space:]]*WaylandEnable[[:space:]]*=[[:space:]]*false' "$(gdm_conf)" 2>/dev/null ;;
+    sddm)
+      [ ! -f "$SDDM_CONF" ] && ls /usr/share/wayland-sessions/*.desktop >/dev/null 2>&1 ;;
+    *)
+      # LightDM (Xfce, MATE, Cinnamon, Pardus) ve diğerleri çoğunlukla X11 kullanır.
+      wayland_session_open ;;
+  esac
+}
+
+backup_once() {
+  [ -f "$1" ] && [ ! -f "$1.labkilit-yedek" ] && cp -p "$1" "$1.labkilit-yedek"
+  return 0
+}
+
+enable_x11() {
+  dm=$(detect_dm)
+  if ! has_x11_sessions; then
+    say "UYARI: Bu bilgisayarda X11 masaüstü oturumu bulunamadı (/usr/share/xsessions boş)."
+    say "  Yeni GNOME sürümleri (49 ve sonrası) X11'i desteklemiyor. Öğrenci bilgisayarları için"
+    say "  X11 kullanan bir masaüstü önerilir, örneğin:  sudo apt install xfce4 lightdm"
+  fi
+  case "$dm" in
+    gdm3|gdm)
+      f=$(gdm_conf)
+      mkdir -p "$(dirname "$f")"
+      backup_once "$f"
+      if [ ! -f "$f" ]; then
+        printf '[daemon]\nWaylandEnable=false\n' > "$f"
+      elif grep -Eq '^[#[:space:]]*WaylandEnable[[:space:]]*=' "$f"; then
+        sed -i -E 's/^[#[:space:]]*WaylandEnable[[:space:]]*=.*/WaylandEnable=false/' "$f"
+      elif grep -q '^\[daemon\]' "$f"; then
+        sed -i '/^\[daemon\]/a WaylandEnable=false' "$f"
+      else
+        printf '\n[daemon]\nWaylandEnable=false\n' >> "$f"
+      fi
+      say "GDM: Wayland kapatıldı ($f). Giriş ekranı ve masaüstü X11 (Xorg) ile açılacak."
+      ;;
+    sddm)
+      mkdir -p /etc/sddm.conf.d
+      printf '# Lab Kilit: giriş ekranı X11 ile çalışsın (geri almak için: --wayland)\n[General]\nDisplayServer=x11\n' > "$SDDM_CONF"
+      # Varsayılan oturum olarak Plasma (X11) seçilsin.
+      xs=$(ls /usr/share/xsessions/plasmax11.desktop /usr/share/xsessions/plasma.desktop 2>/dev/null | head -n 1)
+      if [ -z "$xs" ] && command -v apt-get >/dev/null 2>&1; then
+        say "Plasma X11 oturumu kuruluyor (kwin-x11)..."
+        DEBIAN_FRONTEND=noninteractive apt-get install -y kwin-x11 >/dev/null 2>&1 || true
+        xs=$(ls /usr/share/xsessions/plasmax11.desktop /usr/share/xsessions/plasma.desktop 2>/dev/null | head -n 1)
+      fi
+      [ -z "$xs" ] && xs=$(ls /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)
+      if [ -n "$xs" ]; then
+        st=/var/lib/sddm/state.conf
+        mkdir -p /var/lib/sddm
+        backup_once "$st"
+        if [ -f "$st" ] && grep -q '^Session=' "$st"; then
+          sed -i "s|^Session=.*|Session=$xs|" "$st"
+        elif [ -f "$st" ] && grep -q '^\[Last\]' "$st"; then
+          sed -i "/^\[Last\]/a Session=$xs" "$st"
+        else
+          printf '[Last]\nSession=%s\n' "$xs" >> "$st"
+        fi
+        chown sddm:sddm "$st" 2>/dev/null || true
+        say "SDDM: giriş ekranı X11'e geçirildi, varsayılan oturum: $(basename "$xs" .desktop)"
+      else
+        say "SDDM: giriş ekranı X11'e geçirildi, ancak X11 masaüstü oturumu bulunamadı."
+      fi
+      ;;
+    lightdm)
+      say "LightDM kullanılıyor: masaüstü zaten X11 ile açılıyor."
+      ;;
+    *)
+      say "Giriş yöneticisi tanınmadı (${dm:-bilinmiyor}). Giriş ekranında X11 / Xorg oturumunu elle seçin."
+      ;;
+  esac
+  say "Değişikliğin geçerli olması için bilgisayarı yeniden başlatın."
+}
+
+disable_x11() {
+  for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf /etc/gdm/custom.conf /var/lib/sddm/state.conf; do
+    if [ -f "$f.labkilit-yedek" ]; then
+      mv -f "$f.labkilit-yedek" "$f"
+      say "Geri yüklendi: $f"
+    fi
+  done
+  rm -f "$SDDM_CONF"
+  say "Wayland ayarları eski hâline getirildi. Bilgisayarı yeniden başlatın."
+}
+
+# Öğrenci kurulumunda X11 önerisi.
+x11_wizard() {
+  case "$X11" in
+    evet) enable_x11; return ;;
+    hayir) return ;;
+  esac
+  default_is_wayland || return 0
+  msg="Bu bilgisayar Wayland masaüstü kullanıyor.
+
+Wayland, programların ekran görüntüsü almasına izin vermez ve tam ekran pencereleri
+sınırlar. Bu yüzden öğretmen bu bilgisayarın ekranını uzak masaüstünden göremez ve
+kilit ekranı daha kolay atlatılabilir.
+
+Öğrenci bilgisayarlarında X11 (Xorg) önerilir. X11'e geçilsin mi?
+(Daha sonra geri almak için: sudo sh $(basename "$0") --wayland)"
+  if [ "$SILENT" -eq 1 ]; then
+    say "ÖNERİ: Bu bilgisayar Wayland kullanıyor; uzak masaüstü için X11'e geçin: sudo sh $0 --x11"
+    return 0
+  fi
+  if use_dialog; then
+    if whiptail --title "X11 önerisi" --yesno "$msg" 18 78; then enable_x11; fi
+  else
+    say ""
+    say "$msg"
+    printf '[E/h]: '
+    read -r ans || ans="e"
+    case "${ans:-e}" in h|H|hayir|hayır|Hayır) say "X11'e geçilmedi." ;; *) enable_x11 ;; esac
+  fi
+}
+
 [ "$UNINSTALL" -eq 1 ] && do_uninstall
+
+# Yalnızca X11 / Wayland ayarı istendiyse paket kurmadan çık.
+if [ -z "$ROLE" ] && [ "$X11" = "evet" ]; then enable_x11; exit 0; fi
+if [ "$X11" = "geri" ]; then disable_x11; exit 0; fi
 
 [ "$(uname -m)" = "x86_64" ] || die "Bu kurulum yalnızca 64 bit (amd64) bilgisayarlar içindir."
 command -v dpkg >/dev/null 2>&1 || die "Bu kurulum Debian tabanlı sistemler (Debian, Ubuntu, Pardus, Mint) içindir."
@@ -219,6 +393,10 @@ if ufw_active; then
     for p in $SERVER_TCP_PORTS; do ufw allow "$p/tcp" >/dev/null; done
     ufw allow "$DISCOVERY_PORT/udp" >/dev/null
   fi
+fi
+
+if [ "$ROLE" != "ogretmen" ]; then
+  x11_wizard
 fi
 
 say ""

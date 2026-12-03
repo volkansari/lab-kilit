@@ -22,6 +22,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
+# Linux uzak masaüstü: X11 ekran görüntüsü (saf Rust, sistem kütüphanesi gerektirmez;
+# eframe/winit zaten aynı sürümü kullanır).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = "0.13"
+
 [package.metadata.deb]
 maintainer = "Lab Kilit <volkansari40@gmail.com>"
 copyright = "2026, Lab Kilit"

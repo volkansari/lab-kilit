@@ -489,10 +489,12 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
             if due {
                 a.last_desktop_frame = Some(Instant::now());
                 match platform::capture_screen_png() {
-                    Some((width, height, png)) => a.send(ToServer::DesktopFrame { width, height, png }),
-                    None => a.send(ToServer::DesktopError(
-                        "Ekran görüntüsü yakalanamadı.".to_string(),
-                    )),
+                    Ok((width, height, png)) => a.send(ToServer::DesktopFrame { width, height, png }),
+                    Err(e) => {
+                        a.send(ToServer::DesktopError(e));
+                        // Hata kalıcıysa (ör. Wayland) her karede tekrar denenmesin.
+                        a.desktop_fps = 0;
+                    }
                 }
             }
         }
