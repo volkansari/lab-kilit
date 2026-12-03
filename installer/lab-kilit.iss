@@ -4,6 +4,10 @@
 ;   iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 ; Çıktı: dist\LabKilit-Setup-<sürüm>-x64.exe
 ;
+; 32 bit (önce: cargo build --release --workspace --target i686-pc-windows-msvc):
+;   iscc /DAppVersion=1.0.0 /DArch=x86 /DBinDir=..\target\i686-pc-windows-msvc\release installer\lab-kilit.iss
+; Çıktı: dist\LabKilit-Setup-<sürüm>-x86.exe
+;
 ; Sessiz kurulum örnekleri:
 ;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci /SUNUCU=192.168.1.10 /GRUP=10-A
 ;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=yonetim
@@ -13,7 +17,12 @@
   #define AppVersion "1.0.0"
 #endif
 #define AppName "Lab Kilit"
-#define BinDir "..\target\release"
+#ifndef Arch
+  #define Arch "x64"
+#endif
+#ifndef BinDir
+  #define BinDir "..\target\release"
+#endif
 
 [Setup]
 AppId={{6F1C7E2A-4B8D-4E6A-9C3B-1A2D5E7F9B10}
@@ -25,10 +34,12 @@ DefaultDirName={autopf}\LabKilit
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
+#if Arch == "x64"
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 OutputDir=..\dist
-OutputBaseFilename=LabKilit-Setup-{#AppVersion}-x64
+OutputBaseFilename=LabKilit-Setup-{#AppVersion}-{#Arch}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

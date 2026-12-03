@@ -28,7 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
       - run: cargo check --workspace --all-targets
+      - name: 32 bit (x86)
+        run: cargo check --workspace --target i686-pc-windows-msvc
 
   linux-setup-x11:
     name: Debian setup X11 wizard

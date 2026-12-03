@@ -55,7 +55,7 @@ cargo build --release
 
 ### Kurulum programı (Windows, önerilen)
 
-Her sürümde `LabKilit-Setup-<sürüm>-x64.exe` yayımlanır. Kurulum sırasında bilgisayar türü seçilir:
+Her sürümde 64 bit Windows için `LabKilit-Setup-<sürüm>-x64.exe`, 32 bit Windows için `LabKilit-Setup-<sürüm>-x86.exe` yayımlanır (zip olarak da: `lab-kilit-windows-x64.zip` / `lab-kilit-windows-x86.zip`). Kurulum sırasında bilgisayar türü seçilir:
 
 | Kurulum türü | Kurulanlar |
 |---|---|
@@ -78,7 +78,7 @@ LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=yonetim
 cargo build --release --workspace
 iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 ```
-Çıktı `dist\LabKilit-Setup-1.0.0-x64.exe` olur. GitHub Actions bu adımı her `v*` etiketinde otomatik yapar.
+Çıktı `dist\LabKilit-Setup-1.0.0-x64.exe` olur. 32 bit için önce `cargo build --release --workspace --target i686-pc-windows-msvc`, sonra `iscc /DAppVersion=1.0.0 /DArch=x86 /DBinDir=..\target\i686-pc-windows-msvc\release installer\lab-kilit.iss` çalıştırılır (çıktı: `LabKilit-Setup-1.0.0-x86.exe`). GitHub Actions bu adımı her `v*` etiketinde otomatik yapar.
 
 ### Yönetim panelinden öğrenci kurulum paketi
 

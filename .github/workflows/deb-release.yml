@@ -16,8 +16,15 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Windows x64 binaries
+    name: Build Windows ${{ matrix.arch }} binaries
     runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: x86
+            target: i686-pc-windows-msvc
 
     steps:
       - name: Checkout
@@ -25,9 +32,11 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Build release binaries
-        run: cargo build --release --workspace
+        run: cargo build --release --workspace --target ${{ matrix.target }}
 
       - name: Build Windows installer (Inno Setup)
         shell: pwsh
@@ -40,26 +49,28 @@ jobs:
           }
           $version = $env:TAG.TrimStart('v')
           New-Item -ItemType Directory -Force dist | Out-Null
-          & $iscc "/DAppVersion=$version" installer/lab-kilit.iss
+          & $iscc "/DAppVersion=$version" "/DArch=${{ matrix.arch }}" "/DBinDir=..\target\${{ matrix.target }}\release" installer/lab-kilit.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist/LabKilit-Setup-*.exe
 
       - name: Create Windows package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/lab-istemci.exe dist/
-          Copy-Item target/release/lab-yonetim.exe dist/
-          Compress-Archive -Path dist/lab-istemci.exe,dist/lab-yonetim.exe -DestinationPath dist/lab-kilit-windows-x64.zip
-          Get-FileHash dist/lab-*.exe,dist/LabKilit-Setup-*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content dist/SHA256SUMS.txt
-          $zipHash = Get-FileHash dist/lab-kilit-windows-x64.zip -Algorithm SHA256
-          "$($zipHash.Hash.ToLower())  lab-kilit-windows-x64.zip" | Add-Content dist/SHA256SUMS.txt
-          Move-Item -Path dist/SHA256SUMS.txt -Destination dist/WINDOWS-SHA256SUMS.txt -Force
+          $arch = "${{ matrix.arch }}"
+          $bin = "target/${{ matrix.target }}/release"
+          New-Item -ItemType Directory -Force dist, pkg | Out-Null
+          Copy-Item "$bin/lab-istemci.exe", "$bin/lab-yonetim.exe" pkg/
+          Compress-Archive -Path pkg/lab-istemci.exe, pkg/lab-yonetim.exe -DestinationPath "dist/lab-kilit-windows-$arch.zip"
+          # x64 için ayrı .exe dosyaları da yayınlanır (önceki sürümlerle aynı adlar); x86 yalnızca zip ve kurulum.
+          if ($arch -eq "x64") { Copy-Item pkg/*.exe dist/ }
+          $sums = if ($arch -eq "x64") { "dist/WINDOWS-SHA256SUMS.txt" } else { "dist/WINDOWS-X86-SHA256SUMS.txt" }
+          Get-ChildItem dist -File -Include *.exe, *.zip -Recurse | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content $sums
+          Get-Content $sums
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lab-kilit-windows-x64
+          name: lab-kilit-windows-${{ matrix.arch }}
           path: dist/*
 
   build-deb:
@@ -235,6 +246,12 @@ jobs:
           name: lab-kilit-windows-x64
           path: release/windows
 
+      - name: Download Windows x86 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-windows-x86
+          path: release/windows-x86
+
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
         with:
@@ -258,5 +275,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 installer (LabKilit-Setup), Windows zip, Linux AMD64, Debian packages and Debian setup (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
-          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/android/* release/ios/* --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux AMD64, Debian packages and Debian setup (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
+          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/android/* release/ios/* --clobber
