@@ -4,6 +4,10 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # Haftalık: Rust, crate veya Debian 12 / Pardus 23 güncellemeleri derlemeyi bozarsa erken görülsün.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 jobs:
   rust-linux:
@@ -49,6 +53,33 @@ jobs:
             . "$HOME/.cargo/env"
             cargo check --workspace
             cargo test -p lab-common
+          '
+
+  rust-linux-pardus23:
+    name: Pardus 23 / Debian 12 build, test and setup
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Pardus 23.x Debian 12 tabanlıdır (glibc 2.36). Yayındaki *-pardus23-* dosyalarıyla aynı ortam.
+      - name: Build and test in Debian 12 container, then install the setup
+        run: |
+          docker run --rm -v "$PWD":/src -w /src debian:bookworm bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential pkg-config cmake curl ca-certificates \
+              libasound2-dev libgtk-3-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libwayland-dev
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo test --workspace
+            cargo install cargo-deb --locked
+            cargo build --release --workspace
+            cargo deb -p lab-istemci --no-build --deb-revision 1pardus23
+            cargo deb -p lab-yonetim --no-build --deb-revision 1pardus23
+            mkdir -p /tmp/debs && cp target/debian/*pardus23*.deb /tmp/debs/
+            sh packaging/linux/run-olustur.sh 0.0.0 amd64 -pardus23 /tmp/debs /tmp/kurulum.run
+            sh /tmp/kurulum.run --tam --sunucu 10.0.0.5 --grup 10-A --sessiz
+            dpkg -s lab-istemci lab-yonetim | grep -E "^(Package|Status|Version|Depends)"
+            /usr/bin/lab-istemci --help | head -1
+            sh /tmp/kurulum.run --kaldir --sessiz
           '
 
   linux-setup-x11:

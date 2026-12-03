@@ -4,10 +4,10 @@
 # Bu dosya kendi içinde lab-yonetim ve lab-istemci .deb paketlerini taşır.
 #
 # Kullanım:
-#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run                 (soru sorarak kurar)
-#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
-#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --ogretmen --sessiz
-#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --kaldir
+#   sudo sh LabKilit-Setup-@VERSION@@SUFFIX@-@ARCH@.run                 (soru sorarak kurar)
+#   sudo sh LabKilit-Setup-@VERSION@@SUFFIX@-@ARCH@.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
+#   sudo sh LabKilit-Setup-@VERSION@@SUFFIX@-@ARCH@.run --ogretmen --sessiz
+#   sudo sh LabKilit-Setup-@VERSION@@SUFFIX@-@ARCH@.run --kaldir
 #
 # Seçenekler:
 #   --ogretmen         yönetim panelini kurar (lab-yonetim)
@@ -352,7 +352,17 @@ command -v dpkg >/dev/null 2>&1 || die "Bu kurulum Debian tabanlı sistemler (De
 # Paketler bu mimari için derlendi: amd64 (64 bit) veya i386 (32 bit).
 PKG_ARCH="@ARCH@"
 SYS_ARCH=$(dpkg --print-architecture)
-[ "$SYS_ARCH" = "$PKG_ARCH" ] || die "Bu kurulum $PKG_ARCH bilgisayarlar içindir, bu bilgisayar $SYS_ARCH. Doğru dosyayı indirin: LabKilit-Setup-@VERSION@-$SYS_ARCH.run"
+[ "$SYS_ARCH" = "$PKG_ARCH" ] || die "Bu kurulum $PKG_ARCH bilgisayarlar içindir, bu bilgisayar $SYS_ARCH. Doğru dosyayı indirin: LabKilit-Setup-@VERSION@@SUFFIX@-$SYS_ARCH.run"
+# Paketlerin derlendiği sistemin en düşük glibc sürümü. Ubuntu 24.04'te derlenen genel amd64
+# paketleri glibc 2.39 ister; Pardus 23 / Debian 12'de 2.36 vardır. Bu sistemlere ayrı
+# "pardus23" kurulumu (Debian 12 üzerinde derlenir) yayımlanır.
+MIN_GLIBC="@MIN_GLIBC@"
+case "$MIN_GLIBC" in @*) MIN_GLIBC="" ;; esac
+SYS_GLIBC=$(dpkg-query -W -f='${Version}' libc6 2>/dev/null || true)
+if [ -n "$MIN_GLIBC" ] && [ -n "$SYS_GLIBC" ] && dpkg --compare-versions "$SYS_GLIBC" lt "$MIN_GLIBC"; then
+  die "Bu kurulum glibc $MIN_GLIBC veya üstünü ister, bu bilgisayarda ${SYS_GLIBC%%-*} var.
+Pardus 23 (23.x) ve Debian 12 için şu dosyayı indirin: LabKilit-Setup-@VERSION@-pardus23-$SYS_ARCH.run"
+fi
 
 [ -n "$ROLE" ] || { [ "$SILENT" -eq 1 ] && die "--sessiz ile --ogretmen, --ogrenci veya --tam verilmelidir."; ask_role; }
 if [ "$ROLE" != "ogretmen" ] && [ "$SILENT" -eq 0 ]; then

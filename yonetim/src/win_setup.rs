@@ -190,7 +190,7 @@ impl SetupWin {
                 }
             });
             ui.add_space(4.0);
-            ui.label("Debian / Ubuntu / Pardus (LabKilit-Setup-…-amd64.run):");
+            ui.label("Debian / Ubuntu (LabKilit-Setup-…-amd64.run), Pardus 23 / Debian 12 (LabKilit-Setup-…-pardus23-amd64.run):");
             let mut linux = String::from("sudo sh LabKilit-Setup-amd64.run --ogrenci --sessiz");
             if !server.is_empty() {
                 linux.push_str(&format!(" --sunucu {server}"));

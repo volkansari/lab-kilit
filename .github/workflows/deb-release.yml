@@ -115,14 +115,7 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          mkdir -p setup-payload
-          cp target/debian/*.deb setup-payload/
-          tar -C setup-payload -czf setup-payload.tar.gz .
-          RUN="dist/LabKilit-Setup-$VERSION-amd64.run"
-          sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCH@/amd64/g" packaging/linux/kurulum.sh > "$RUN"
-          cat setup-payload.tar.gz >> "$RUN"
-          chmod +x "$RUN"
-          sh -n packaging/linux/kurulum.sh
+          sh packaging/linux/run-olustur.sh "$VERSION" amd64 "" target/debian "dist/LabKilit-Setup-$VERSION-amd64.run"
 
       - name: Test Debian setup (silent install and uninstall)
         run: |
@@ -189,12 +182,7 @@ jobs:
             cp target/release/lab-istemci target/release/lab-yonetim dist/lab-kilit-linux-i386/
             tar -C dist -czf dist/lab-kilit-linux-i386.tar.gz lab-kilit-linux-i386
             rm -rf dist/lab-kilit-linux-i386
-            cp target/debian/*.deb setup-payload/
-            tar -C setup-payload -czf setup-payload.tar.gz .
-            RUN="dist/LabKilit-Setup-$VERSION-i386.run"
-            sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCH@/i386/g" packaging/linux/kurulum.sh > "$RUN"
-            cat setup-payload.tar.gz >> "$RUN"
-            chmod +x "$RUN"
+            sh packaging/linux/run-olustur.sh "$VERSION" i386 "" target/debian "dist/LabKilit-Setup-$VERSION-i386.run"
             file target/release/lab-istemci || true
             dpkg-deb -f dist/lab-istemci_*.deb Architecture | grep -qx i386
           '
@@ -228,6 +216,114 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lab-kilit-deb-i386
+          path: dist/*
+
+  # Pardus 23 (23.0 ... 23.5) Debian 12 (bookworm) tabanlıdır ve glibc 2.36 kullanır.
+  # Ubuntu 24.04'te derlenen genel amd64 paketleri glibc 2.39 istediği için Pardus 23'e kurulamaz;
+  # bu yüzden aynı kaynak Debian 12 kapsayıcısında ayrıca derlenir (dosya adlarında "pardus23").
+  build-pardus23:
+    name: Build Pardus 23 / Debian 12 (amd64) packages
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build in Debian 12 (bookworm) container
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          docker run --rm -v "$PWD":/src -w /src -e TAG debian:bookworm bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              build-essential pkg-config cmake curl ca-certificates file \
+              libasound2-dev libgtk-3-dev \
+              libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+              libxkbcommon-dev libwayland-dev
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            rustc -vV
+            cargo install cargo-deb --locked
+            cargo build --release --workspace
+            cargo deb -p lab-istemci --no-build --deb-revision 1pardus23
+            cargo deb -p lab-yonetim --no-build --deb-revision 1pardus23
+
+            VERSION="${TAG#v}"
+            mkdir -p dist/lab-kilit-linux-pardus23-amd64
+            cp target/debian/*pardus23*.deb dist/
+            cp target/release/lab-istemci target/release/lab-yonetim dist/lab-kilit-linux-pardus23-amd64/
+            tar -C dist -czf dist/lab-kilit-linux-pardus23-amd64.tar.gz lab-kilit-linux-pardus23-amd64
+            rm -rf dist/lab-kilit-linux-pardus23-amd64
+            mkdir -p pardus-debs
+            cp target/debian/*pardus23*.deb pardus-debs/
+            sh packaging/linux/run-olustur.sh "$VERSION" amd64 -pardus23 pardus-debs "dist/LabKilit-Setup-$VERSION-pardus23-amd64.run"
+
+            # Debian 12 glibc 2.36: paketler bundan yenisini istememeli.
+            for d in dist/*.deb; do
+              dpkg-deb -f "$d" Package Version Architecture Depends
+              v=$(dpkg-deb -f "$d" Depends | sed -n "s/.*libc6 (>= \([^)]*\)).*/\1/p")
+              [ -z "$v" ] || dpkg --compare-versions "$v" le 2.36 || { echo "$d glibc $v istiyor (Pardus 23: 2.36)"; exit 1; }
+            done
+          '
+          sudo chown -R "$(id -u):$(id -g)" .
+          ls -lh dist
+
+      - name: Test setup in clean Debian 12 container (silent install and uninstall)
+        run: |
+          docker run --rm -v "$PWD/dist":/dist:ro -v "$PWD/packaging":/packaging:ro debian:bookworm sh -euxc '
+            apt-get update
+            RUN=$(ls /dist/LabKilit-Setup-*-pardus23-amd64.run)
+            sh "$RUN" --tam --sunucu 10.0.0.5 --grup 10-A --sessiz
+            dpkg -s lab-istemci lab-yonetim | grep -E "^(Package|Status|Version|Architecture)"
+            grep -q "\"server\": \"10.0.0.5\"" /etc/lab-kilit/kurulum.json
+            grep -q "\"group\": \"10-A\"" /etc/lab-kilit/kurulum.json
+            test -f /etc/xdg/autostart/lab-kilit.desktop
+            test -x /usr/bin/lab-istemci && test -x /usr/bin/lab-yonetim
+            test -f /usr/share/icons/hicolor/256x256/apps/lab-kilit.png && test -f /usr/share/icons/hicolor/256x256/apps/lab-yonetim.png
+            /usr/bin/lab-istemci --help | head -1
+            sh "$RUN" --kaldir --sessiz
+            if dpkg -s lab-istemci >/dev/null 2>&1; then echo "lab-istemci kaldırılmadı"; exit 1; fi
+            test ! -f /etc/lab-kilit/kurulum.json
+
+            # Genel (glibc 2.39) kurulum bu sistemde Pardus dosyasını önermeli.
+            sed -e "s/@VERSION@/9.9.9/g" -e "s/@ARCH@/amd64/g" -e "s/@SUFFIX@//g" -e "s/@MIN_GLIBC@/2.39/g" \
+              /packaging/linux/kurulum.sh > /tmp/genel.run
+            if sh /tmp/genel.run --ogrenci --sessiz > /tmp/out 2>&1; then echo "glibc denetimi çalışmadı"; exit 1; fi
+            cat /tmp/out
+            grep -q "LabKilit-Setup-9.9.9-pardus23-amd64.run" /tmp/out
+            echo "Pardus 23 / Debian 12 kurulum testi başarılı"
+          '
+
+      # Pardus 23 deposundan (yirmiuc) güncellenmiş bir sistemde de denenir. Depoya
+      # ulaşılamazsa sürüm engellenmez; yukarıdaki Debian 12 testi zorunludur.
+      - name: Test setup on Pardus 23 repository (yirmiuc)
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD/dist":/dist:ro debian:bookworm sh -euxc '
+            rm -f /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list
+            echo "deb [trusted=yes] http://depo.pardus.org.tr/pardus yirmiuc main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/pardus.list
+            echo "deb [trusted=yes] http://depo.pardus.org.tr/guvenlik yirmiuc-deb main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/pardus.list
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confnew dist-upgrade
+            cat /etc/os-release
+            dpkg-query -W libc6
+            RUN=$(ls /dist/LabKilit-Setup-*-pardus23-amd64.run)
+            sh "$RUN" --tam --sessiz
+            /usr/bin/lab-istemci --help | head -1
+            sh "$RUN" --kaldir --sessiz
+            echo "Pardus 23 deposu testi başarılı"
+          ' || { echo "::warning title=Pardus deposu testi::Pardus 23 deposunda deneme başarısız oldu (depoya ulaşılamamış olabilir)."; exit 1; }
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum *.deb lab-kilit-linux-pardus23-amd64.tar.gz LabKilit-Setup-*-pardus23-amd64.run > LINUX-PARDUS23-SHA256SUMS.txt
+          cat LINUX-PARDUS23-SHA256SUMS.txt
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-pardus23-amd64
           path: dist/*
 
   build-android:
@@ -311,7 +407,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release assets
-    needs: [build-windows, build-deb, build-deb-i386, build-android, build-ios]
+    needs: [build-windows, build-deb, build-deb-i386, build-pardus23, build-android, build-ios]
     runs-on: ubuntu-24.04
 
     steps:
@@ -342,6 +438,12 @@ jobs:
           name: lab-kilit-deb-i386
           path: release/linux-i386
 
+      - name: Download Pardus 23 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-pardus23-amd64
+          path: release/pardus23
+
       - name: Download Android artifact
         uses: actions/download-artifact@v4
         with:
@@ -359,5 +461,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux amd64 and i386 (32-bit), Debian packages and Debian setups (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
-          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux-i386/* release/android/* release/ios/* --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux amd64 and i386 (32-bit), Pardus 23 / Debian 12 (amd64, *-pardus23-*), Debian packages and Debian setups (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
+          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux-i386/* release/pardus23/* release/android/* release/ios/* --clobber

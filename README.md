@@ -91,7 +91,7 @@ Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir. Yönetim bilgis
 
 ### Linux kurulum programı (Debian / Ubuntu / Pardus, önerilen)
 
-Her sürümde 64 bit için `LabKilit-Setup-<sürüm>-amd64.run`, 32 bit için `LabKilit-Setup-<sürüm>-i386.run` yayımlanır (bilgisayarın mimarisi `dpkg --print-architecture` ile öğrenilir; yanlış dosya çalıştırılırsa kurulum doğru dosyanın adını söyler). 32 bit paketler Debian 12 (bookworm) i386 üzerinde derlenir. Bu tek dosya iki `.deb` paketini de içinde taşır.
+Her sürümde 64 bit için `LabKilit-Setup-<sürüm>-amd64.run`, 32 bit için `LabKilit-Setup-<sürüm>-i386.run` yayımlanır (bilgisayarın mimarisi `dpkg --print-architecture` ile öğrenilir; yanlış dosya çalıştırılırsa kurulum doğru dosyanın adını söyler). 32 bit paketler Debian 12 (bookworm) i386 üzerinde derlenir. **Pardus 23 (23.5) için** `LabKilit-Setup-<sürüm>-pardus23-amd64.run` dosyasını kullanın (bkz. [Pardus 23 ve Debian 12 için ayrı sürüm](#pardus-23-235-ve-debian-12-için-ayrı-sürüm)). Bu tek dosya iki `.deb` paketini de içinde taşır.
 Çalıştırıldığında bilgisayar türünü (öğrenci / öğretmen / tam), öğrenci kurulumunda yönetim bilgisayarının adresini ve grubu sorar.
 `whiptail` varsa sorular pencereli gösterilir.
 
@@ -108,6 +108,27 @@ sudo sh LabKilit-Setup-1.2.0-amd64.run --yardim
 - `ufw` etkinse güvenlik duvarı kurallarını ekler. Kaldırma işlemi kuralları da siler.
 - İstemci tüm kullanıcılar için oturum açılışında başlar (`/etc/xdg/autostart`). Yönetim paneli uygulama menüsüne eklenir.
 - Yalnızca paketleri çıkarmak için: `sh LabKilit-Setup-1.2.0-amd64.run --cikar klasor/`
+
+#### Pardus 23 (23.5) ve Debian 12 için ayrı sürüm
+
+Pardus 23.x, Debian 12 (bookworm) tabanlıdır ve glibc 2.36 kullanır. Genel `amd64` dosyaları Ubuntu 24.04 üzerinde derlenir ve glibc 2.39 ister, bu yüzden Pardus 23'e kurulamaz.
+Pardus 23 için her sürümde Debian 12 üzerinde derlenmiş ayrı dosyalar yayımlanır:
+
+| Dosya | İçerik |
+|---|---|
+| `LabKilit-Setup-<sürüm>-pardus23-amd64.run` | Kurulum programı (önerilen) |
+| `lab-istemci_<sürüm>-1pardus23_amd64.deb`, `lab-yonetim_<sürüm>-1pardus23_amd64.deb` | Debian paketleri |
+| `lab-kilit-linux-pardus23-amd64.tar.gz` | Yalnızca çalıştırılabilir dosyalar |
+| `LINUX-PARDUS23-SHA256SUMS.txt` | Sağlama toplamları |
+
+```bash
+sudo sh LabKilit-Setup-1.4.1-pardus23-amd64.run                 # soru sorarak kurar
+sudo sh LabKilit-Setup-1.4.1-pardus23-amd64.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
+```
+
+Seçenekler genel kurulumla aynıdır. Genel `amd64` kurulumu Pardus 23'te çalıştırılırsa kurulum durur ve indirilmesi gereken Pardus dosyasının adını yazar.
+Pardus 23 dosyaları Debian 12 ve türevlerinde de çalışır. Daha yeni sistemlerde (Debian 13, Ubuntu 24.04) de kurulabilir, ancak bu sistemlerde genel `amd64` dosyası önerilir.
+Pardus 23 desteği süreklidir: her sürüm etiketinde bu dosyalar otomatik derlenir. Debian 12 ile Pardus 23 deposundan güncellenmiş bir sistemde sessiz kurma ve kaldırma testinden geçer. Her push'ta ve her hafta da CI'da Debian 12 üzerinde derlenip test edilir.
 
 #### Öğrenci bilgisayarlarında X11 önerilir
 
