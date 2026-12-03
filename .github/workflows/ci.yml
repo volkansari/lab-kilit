@@ -101,3 +101,18 @@ jobs:
       - name: Test
         working-directory: mobil
         run: flutter test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # Yayın derlemesindeki hatalar önceden yakalansın. Hata olursa logun sonu tek bir
+      # hata notu (annotation) olarak yazılır: log dosyalarına erişilemeyen ağlardan da API ile okunabilir.
+      - name: Android build (APK)
+        working-directory: mobil
+        run: |
+          if ! flutter build apk --release --dart-define=APP_VERSION=0.0.0 > build.log 2>&1; then
+            msg=$(grep -v "^[[:space:]]*$" build.log | tail -70 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=APK derlenemedi::$msg"
+            exit 1
+          fi
+          tail -5 build.log
