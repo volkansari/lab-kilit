@@ -97,8 +97,42 @@ jobs:
           mkdir -p dist/lab-kilit-linux-amd64
           cp target/release/lab-istemci target/release/lab-yonetim dist/lab-kilit-linux-amd64/
           tar -C dist -czf dist/lab-kilit-linux-amd64.tar.gz lab-kilit-linux-amd64
+          ls -lh dist
+
+      - name: Build Debian setup (.run)
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          mkdir -p setup-payload
+          cp target/debian/*.deb setup-payload/
+          tar -C setup-payload -czf setup-payload.tar.gz .
+          RUN="dist/LabKilit-Setup-$VERSION-amd64.run"
+          sed "s/@VERSION@/$VERSION/g" packaging/linux/kurulum.sh > "$RUN"
+          cat setup-payload.tar.gz >> "$RUN"
+          chmod +x "$RUN"
+          sh -n packaging/linux/kurulum.sh
+
+      - name: Test Debian setup (silent install and uninstall)
+        run: |
+          RUN=$(ls dist/LabKilit-Setup-*-amd64.run)
+          sudo sh "$RUN" --tam --sunucu 10.0.0.5 --grup 10-A --sessiz
+          dpkg -s lab-istemci lab-yonetim | grep -E "^(Package|Status|Version)"
+          grep -q '"server": "10.0.0.5"' /etc/lab-kilit/kurulum.json
+          grep -q '"group": "10-A"' /etc/lab-kilit/kurulum.json
+          test -f /etc/xdg/autostart/lab-kilit.desktop
+          test -x /usr/bin/lab-istemci && test -x /usr/bin/lab-yonetim
+          sudo sh "$RUN" --kaldir --sessiz
+          if dpkg -s lab-istemci >/dev/null 2>&1; then echo "lab-istemci kaldırılmadı"; exit 1; fi
+          test ! -f /etc/lab-kilit/kurulum.json
+          test ! -f /etc/xdg/autostart/lab-kilit.desktop
+          echo "Debian kurulum testi başarılı"
+
+      - name: Checksums
+        run: |
           sha256sum dist/*.deb > dist/LINUX-SHA256SUMS.txt
           sha256sum dist/lab-kilit-linux-amd64.tar.gz >> dist/LINUX-SHA256SUMS.txt
+          sha256sum dist/LabKilit-Setup-*-amd64.run >> dist/LINUX-SHA256SUMS.txt
           ls -lh dist
 
       - name: Upload package artifacts
@@ -224,5 +258,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 installer (LabKilit-Setup), Windows zip, Linux AMD64 and Debian packages, Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
-          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/android/* release/ios/* --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 installer (LabKilit-Setup), Windows zip, Linux AMD64, Debian packages and Debian setup (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
+          gh release upload "$TAG" release/windows/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/android/* release/ios/* --clobber

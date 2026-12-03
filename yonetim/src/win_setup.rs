@@ -168,11 +168,12 @@ impl SetupWin {
     }
 
     fn silent_section(&mut self, ui: &mut egui::Ui) {
-        section(ui, "⚡ Kurulum programıyla sessiz kurulum (Windows)", |ui| {
+        section(ui, "⚡ Kurulum programıyla sessiz kurulum", |ui| {
             ui.weak(
-                "LabKilit-Setup.exe ile çok sayıda bilgisayara soru sormadan kurulum yapılabilir \
-                 (ör. ağ paylaşımından veya bir dağıtım aracıyla). Yukarıdaki adres ve grup seçimine göre komut:",
+                "Kurulum programıyla çok sayıda bilgisayara soru sormadan kurulum yapılabilir \
+                 (ör. ağ paylaşımından veya bir dağıtım aracıyla). Yukarıdaki adres ve grup seçimine göre komutlar:",
             );
+            ui.label("Windows (LabKilit-Setup.exe):");
             let mut cmd = String::from("LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci");
             let server = self.server();
             if !server.is_empty() {
@@ -185,6 +186,22 @@ impl SetupWin {
                 ui.add(egui::TextEdit::singleline(&mut cmd.as_str()).code_editor().desired_width(470.0));
                 if ui.button("📋 Kopyala").clicked() {
                     ui.ctx().copy_text(cmd.clone());
+                    self.msg = Some((true, "Komut panoya kopyalandı.".into()));
+                }
+            });
+            ui.add_space(4.0);
+            ui.label("Debian / Ubuntu / Pardus (LabKilit-Setup-…-amd64.run):");
+            let mut linux = String::from("sudo sh LabKilit-Setup-amd64.run --ogrenci --sessiz");
+            if !server.is_empty() {
+                linux.push_str(&format!(" --sunucu {server}"));
+            }
+            if !self.group.is_empty() {
+                linux.push_str(&format!(" --grup \"{}\"", self.group));
+            }
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut linux.as_str()).code_editor().desired_width(470.0));
+                if ui.button("📋 Kopyala").clicked() {
+                    ui.ctx().copy_text(linux.clone());
                     self.msg = Some((true, "Komut panoya kopyalandı.".into()));
                 }
             });

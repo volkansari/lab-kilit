@@ -84,13 +84,31 @@ Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB
 Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler.
 Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir. Yönetim bilgisayarının güvenlik duvarı kuralları da tek tıkla (yönetici onayıyla) eklenebilir.
 
-### Linux (Debian / Ubuntu / Pardus)
+### Linux kurulum programı (Debian / Ubuntu / Pardus, önerilen)
+
+Her sürümde `LabKilit-Setup-<sürüm>-amd64.run` yayımlanır. Bu tek dosya iki `.deb` paketini de içinde taşır.
+Çalıştırıldığında bilgisayar türünü (öğrenci / öğretmen / tam), öğrenci kurulumunda yönetim bilgisayarının adresini ve grubu sorar.
+`whiptail` varsa sorular pencereli gösterilir.
 
 ```bash
-sudo apt install ./lab-istemci_*.deb   # öğrenci: tüm kullanıcılar için otomatik başlar (/etc/xdg/autostart)
-sudo apt install ./lab-yonetim_*.deb   # öğretmen: uygulama menüsüne eklenir
+sudo sh LabKilit-Setup-1.2.0-amd64.run                    # soru sorarak kurar
+sudo sh LabKilit-Setup-1.2.0-amd64.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
+sudo sh LabKilit-Setup-1.2.0-amd64.run --ogretmen --sessiz
+sudo sh LabKilit-Setup-1.2.0-amd64.run --kaldir
+sudo sh LabKilit-Setup-1.2.0-amd64.run --yardim
 ```
-İstemci ayarları `/etc/lab-kilit/kurulum.json` dosyasından da okunur.
+
+- Paketleri `apt` ile kurar, böylece eksik kütüphaneler otomatik yüklenir.
+- Öğrenci ayarlarını `/etc/lab-kilit/kurulum.json` dosyasına yazar. Bu dosyaya yalnızca root yazabilir.
+- `ufw` etkinse güvenlik duvarı kurallarını ekler. Kaldırma işlemi kuralları da siler.
+- İstemci tüm kullanıcılar için oturum açılışında başlar (`/etc/xdg/autostart`). Yönetim paneli uygulama menüsüne eklenir.
+- Yalnızca paketleri çıkarmak için: `sh LabKilit-Setup-1.2.0-amd64.run --cikar klasor/`
+
+Paketleri elle kurmak isterseniz:
+```bash
+sudo apt install ./lab-istemci_*.deb   # öğrenci
+sudo apt install ./lab-yonetim_*.deb   # öğretmen
+```
 
 ### Elle kurulum
 
