@@ -89,7 +89,7 @@ Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir. Yönetim bilgis
 
 ### Linux kurulum programı (Debian / Ubuntu / Pardus, önerilen)
 
-Her sürümde `LabKilit-Setup-<sürüm>-amd64.run` yayımlanır. Bu tek dosya iki `.deb` paketini de içinde taşır.
+Her sürümde 64 bit için `LabKilit-Setup-<sürüm>-amd64.run`, 32 bit için `LabKilit-Setup-<sürüm>-i386.run` yayımlanır (bilgisayarın mimarisi `dpkg --print-architecture` ile öğrenilir; yanlış dosya çalıştırılırsa kurulum doğru dosyanın adını söyler). 32 bit paketler Debian 12 (bookworm) i386 üzerinde derlenir. Bu tek dosya iki `.deb` paketini de içinde taşır.
 Çalıştırıldığında bilgisayar türünü (öğrenci / öğretmen / tam), öğrenci kurulumunda yönetim bilgisayarının adresini ve grubu sorar.
 `whiptail` varsa sorular pencereli gösterilir.
 

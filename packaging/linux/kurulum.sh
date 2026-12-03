@@ -4,10 +4,10 @@
 # Bu dosya kendi içinde lab-yonetim ve lab-istemci .deb paketlerini taşır.
 #
 # Kullanım:
-#   sudo sh LabKilit-Setup-@VERSION@-amd64.run                 (soru sorarak kurar)
-#   sudo sh LabKilit-Setup-@VERSION@-amd64.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
-#   sudo sh LabKilit-Setup-@VERSION@-amd64.run --ogretmen --sessiz
-#   sudo sh LabKilit-Setup-@VERSION@-amd64.run --kaldir
+#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run                 (soru sorarak kurar)
+#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --ogrenci --sunucu 192.168.1.10 --grup 10-A --sessiz
+#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --ogretmen --sessiz
+#   sudo sh LabKilit-Setup-@VERSION@-@ARCH@.run --kaldir
 #
 # Seçenekler:
 #   --ogretmen         yönetim panelini kurar (lab-yonetim)
@@ -348,8 +348,11 @@ kilit ekranı daha kolay atlatılabilir.
 if [ -z "$ROLE" ] && [ "$X11" = "evet" ]; then enable_x11; exit 0; fi
 if [ "$X11" = "geri" ]; then disable_x11; exit 0; fi
 
-[ "$(uname -m)" = "x86_64" ] || die "Bu kurulum yalnızca 64 bit (amd64) bilgisayarlar içindir."
 command -v dpkg >/dev/null 2>&1 || die "Bu kurulum Debian tabanlı sistemler (Debian, Ubuntu, Pardus, Mint) içindir."
+# Paketler bu mimari için derlendi: amd64 (64 bit) veya i386 (32 bit).
+PKG_ARCH="@ARCH@"
+SYS_ARCH=$(dpkg --print-architecture)
+[ "$SYS_ARCH" = "$PKG_ARCH" ] || die "Bu kurulum $PKG_ARCH bilgisayarlar içindir, bu bilgisayar $SYS_ARCH. Doğru dosyayı indirin: LabKilit-Setup-@VERSION@-$SYS_ARCH.run"
 
 [ -n "$ROLE" ] || { [ "$SILENT" -eq 1 ] && die "--sessiz ile --ogretmen, --ogrenci veya --tam verilmelidir."; ask_role; }
 if [ "$ROLE" != "ogretmen" ] && [ "$SILENT" -eq 0 ]; then
