@@ -28,4 +28,5 @@ Laboratuvardaki istemcileri kilitleyebilir, açabilir, izleyebilir ve yönetebil
 """
 assets = [
     ["target/release/lab-yonetim", "/usr/bin/lab-yonetim", "755"],
+    ["../packaging/linux/lab-yonetim.desktop", "/usr/share/applications/lab-yonetim.desktop", "644"],
 ]

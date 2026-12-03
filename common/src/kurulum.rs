@@ -1,0 +1,195 @@
+//! Kurulum (setup) yardımcıları: makine geneli istemci varsayılanları ve
+//! öğrenci bilgisayarlarına dağıtılacak kurulum paketinin betikleri.
+//!
+//! Kurulum programı (Windows'ta `LabKilit-Setup.exe`, ya da yönetim panelinin
+//! oluşturduğu paketteki `kur.bat` / `kur.sh`) istemcinin yanına `kurulum.json`
+//! dosyasını bırakır. Bu dosya yalnızca yöneticinin yazabildiği bir klasörde
+//! durduğu için öğrenciler tarafından değiştirilemez; istemci, kullanıcının
+//! kendi yapılandırmasında sunucu veya grup boşsa bu değerleri kullanır.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::util::load_json;
+use crate::CLIENT_FILE_PORT;
+
+/// Kurulum ayarları dosyasının adı.
+pub const KURULUM_FILE: &str = "kurulum.json";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KurulumAyarlari {
+    /// Yönetim bilgisayarının adresi; boşsa ağda otomatik aranır.
+    pub server: String,
+    /// Bilgisayarın sınıfı / grubu.
+    pub group: String,
+}
+
+/// `kurulum.json` dosyasının aranacağı yerler (öncelik sırasıyla).
+pub fn kurulum_paths() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        out.push(dir.join(KURULUM_FILE));
+    }
+    #[cfg(windows)]
+    if let Some(pd) = std::env::var_os("ProgramData") {
+        out.push(PathBuf::from(pd).join("LabKilit").join(KURULUM_FILE));
+    }
+    #[cfg(not(windows))]
+    out.push(PathBuf::from("/etc/lab-kilit").join(KURULUM_FILE));
+    out
+}
+
+/// Bulunan ilk kurulum ayarları dosyasını okur.
+pub fn load_kurulum() -> Option<KurulumAyarlari> {
+    kurulum_paths().iter().find_map(|p| load_json(p))
+}
+
+/// Windows öğrenci bilgisayarı kurulum betiği (yönetici olarak çalıştırılır).
+/// Betik, kendi klasöründeki `lab-istemci.exe` ve `kurulum.json` dosyalarını kurar.
+pub fn windows_install_script() -> String {
+    let port = CLIENT_FILE_PORT;
+    let lines = [
+        "@echo off".to_string(),
+        "chcp 65001 >nul".to_string(),
+        "title Lab Kilit Istemci Kurulumu".to_string(),
+        "net session >nul 2>&1".to_string(),
+        "if errorlevel 1 (".to_string(),
+        "  echo Bu dosyayi YONETICI olarak calistirin: sag tik - Yonetici olarak calistir.".to_string(),
+        "  pause".to_string(),
+        "  exit /b 1".to_string(),
+        ")".to_string(),
+        "set \"HEDEF=%ProgramFiles%\\LabKilit\"".to_string(),
+        "echo Lab Kilit istemcisi kuruluyor: %HEDEF%".to_string(),
+        "taskkill /f /im lab-istemci.exe >nul 2>&1".to_string(),
+        "if not exist \"%HEDEF%\" mkdir \"%HEDEF%\"".to_string(),
+        "copy /y \"%~dp0lab-istemci.exe\" \"%HEDEF%\\lab-istemci.exe\" >nul".to_string(),
+        "if errorlevel 1 (".to_string(),
+        "  echo HATA: lab-istemci.exe kopyalanamadi.".to_string(),
+        "  pause".to_string(),
+        "  exit /b 1".to_string(),
+        ")".to_string(),
+        "if exist \"%~dp0kurulum.json\" copy /y \"%~dp0kurulum.json\" \"%HEDEF%\\kurulum.json\" >nul".to_string(),
+        "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1".to_string(),
+        format!(
+            "netsh advfirewall firewall add rule name=\"LabKilit Dosya\" dir=in action=allow protocol=TCP localport={port} >nul"
+        ),
+        "reg add \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v LabKilit /t REG_SZ /d \"\\\"%HEDEF%\\lab-istemci.exe\\\"\" /f >nul".to_string(),
+        "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([Environment]::GetFolderPath('CommonDesktopDirectory')+'\\Lab Kilit Dosya Gonder.lnk'); $s.TargetPath=$env:HEDEF+'\\lab-istemci.exe'; $s.Arguments='gonder'; $s.Save()\" >nul 2>&1".to_string(),
+        "echo.".to_string(),
+        "echo Kurulum tamamlandi. Istemci, kullanicilar oturum actiginda otomatik baslar.".to_string(),
+        "echo Simdi denemek icin oturumu kapatip yeniden acin.".to_string(),
+        "pause".to_string(),
+    ];
+    lines.join("\r\n") + "\r\n"
+}
+
+/// Windows öğrenci bilgisayarından istemciyi kaldırma betiği.
+pub fn windows_uninstall_script() -> String {
+    let lines = [
+        "@echo off",
+        "chcp 65001 >nul",
+        "net session >nul 2>&1",
+        "if errorlevel 1 (",
+        "  echo Bu dosyayi YONETICI olarak calistirin.",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        "set \"HEDEF=%ProgramFiles%\\LabKilit\"",
+        "taskkill /f /im lab-istemci.exe >nul 2>&1",
+        "reg delete \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v LabKilit /f >nul 2>&1",
+        "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v LabKilit /f >nul 2>&1",
+        "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\" /v DisableTaskMgr /f >nul 2>&1",
+        "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1",
+        "del /f /q \"%PUBLIC%\\Desktop\\Lab Kilit Dosya Gonder.lnk\" >nul 2>&1",
+        "rmdir /s /q \"%HEDEF%\"",
+        "echo Lab Kilit istemcisi kaldirildi.",
+        "pause",
+    ];
+    lines.join("\r\n") + "\r\n"
+}
+
+/// Linux öğrenci bilgisayarı kurulum betiği (`sudo sh kur.sh`).
+pub fn linux_install_script() -> String {
+    format!(
+        r#"#!/bin/sh
+# Lab Kilit istemci kurulumu. Kullanım: sudo sh kur.sh
+set -e
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bu betiği root olarak çalıştırın: sudo sh $0"
+  exit 1
+fi
+pkill -x lab-istemci 2>/dev/null || true
+install -m 755 "$DIR/lab-istemci" /usr/bin/lab-istemci
+mkdir -p /etc/lab-kilit
+if [ -f "$DIR/kurulum.json" ]; then
+  install -m 644 "$DIR/kurulum.json" /etc/lab-kilit/kurulum.json
+fi
+mkdir -p /etc/xdg/autostart
+cat > /etc/xdg/autostart/lab-kilit.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Lab Kilit
+Exec=/usr/bin/lab-istemci
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow {CLIENT_FILE_PORT}/tcp >/dev/null 2>&1 || true
+fi
+echo "Kurulum tamamlandı. İstemci, kullanıcılar oturum açtığında otomatik başlar."
+"#
+    )
+}
+
+/// Linux öğrenci bilgisayarından istemciyi kaldırma betiği.
+pub fn linux_uninstall_script() -> String {
+    r#"#!/bin/sh
+# Lab Kilit istemcisini kaldırır. Kullanım: sudo sh kaldir.sh
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bu betiği root olarak çalıştırın: sudo sh $0"
+  exit 1
+fi
+pkill -x lab-istemci 2>/dev/null || true
+rm -f /usr/bin/lab-istemci /etc/xdg/autostart/lab-kilit.desktop /etc/lab-kilit/kurulum.json
+rmdir /etc/lab-kilit 2>/dev/null || true
+echo "Lab Kilit istemcisi kaldırıldı."
+"#
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_contain_essentials() {
+        let w = windows_install_script();
+        assert!(w.contains("lab-istemci.exe"));
+        assert!(w.contains(&CLIENT_FILE_PORT.to_string()));
+        assert!(w.contains("\r\n"));
+        assert!(linux_install_script().contains("/etc/lab-kilit/kurulum.json"));
+    }
+
+    #[test]
+    fn kurulum_json_roundtrip() {
+        let k = KurulumAyarlari { server: "192.168.1.10".into(), group: "10-A".into() };
+        let text = serde_json::to_string(&k).unwrap();
+        let back: KurulumAyarlari = serde_json::from_str(&text).unwrap();
+        assert_eq!(k, back);
+        let partial: KurulumAyarlari = serde_json::from_str(r#"{"group":"9-B"}"#).unwrap();
+        assert_eq!(partial.server, "");
+    }
+
+    #[test]
+    fn reads_utf8_bom_file() {
+        // Inno Setup kurulum.json dosyasını BOM'lu UTF-8 olarak yazar.
+        let p = std::env::temp_dir().join(format!("labkilit-bom-{}.json", std::process::id()));
+        std::fs::write(&p, "\u{feff}{\"server\": \"\", \"group\": \"Bilişim-1\"}\r\n").unwrap();
+        let k: KurulumAyarlari = load_json(&p).unwrap();
+        assert_eq!(k.group, "Bilişim-1");
+        let _ = std::fs::remove_file(p);
+    }
+}

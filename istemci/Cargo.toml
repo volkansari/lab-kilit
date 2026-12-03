@@ -35,4 +35,6 @@ Kilit ekranı, uzaktan masaüstü izleme, dosya transferi ve uzaktan komutları 
 """
 assets = [
     ["target/release/lab-istemci", "/usr/bin/lab-istemci", "755"],
+    ["../packaging/linux/lab-kilit-autostart.desktop", "/etc/xdg/autostart/lab-kilit.desktop", "644"],
+    ["../packaging/linux/lab-kilit-gonder.desktop", "/usr/share/applications/lab-kilit-gonder.desktop", "644"],
 ]

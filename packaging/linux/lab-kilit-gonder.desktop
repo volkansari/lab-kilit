@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lab Kilit Dosya Gönder
+Comment=Öğretmene veya başka bir öğrenciye dosya gönder
+Exec=/usr/bin/lab-istemci gonder %F
+Icon=document-send
+Terminal=false
+Categories=Network;FileTransfer;

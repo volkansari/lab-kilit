@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Lab Kilit
+Comment=Lab Kilit öğrenci istemcisi
+Exec=/usr/bin/lab-istemci
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

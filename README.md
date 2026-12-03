@@ -50,7 +50,51 @@ cargo build --release
 
 ## Kurulum
 
-### 1. Öğretmen bilgisayarı
+### Kurulum programı (Windows, önerilen)
+
+Her sürümde `LabKilit-Setup-<sürüm>-x64.exe` yayımlanır. Kurulum sırasında bilgisayar türü seçilir:
+
+| Kurulum türü | Kurulanlar |
+|---|---|
+| Öğretmen / yönetim bilgisayarı | `lab-yonetim`, başlat menüsü ve masaüstü kısayolu, güvenlik duvarı kuralları (TCP 7877, 7878, UDP 7879) |
+| Öğrenci bilgisayarı | `lab-istemci`, **tüm kullanıcılar için** oturum açılışında otomatik başlatma, "Dosya Gönder" kısayolu, güvenlik duvarı kuralı (TCP 7880) |
+| Tam kurulum | İkisi birden |
+
+Öğrenci kurulumunda yönetim bilgisayarının adresi ve grup (sınıf) sorulur. Adres boş bırakılırsa istemci sunucuyu ağda kendisi bulur.
+Bu ayarlar program klasöründeki `kurulum.json` dosyasına yazılır. Bu klasöre yalnızca yönetici yazabildiği için öğrenciler ayarları değiştiremez.
+Kaldırma işlemi güvenlik duvarı kurallarını ve otomatik başlatmayı da temizler.
+
+**Sessiz kurulum** (çok sayıda bilgisayar için, soru sormadan):
+```bat
+LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci /SUNUCU=192.168.1.10 /GRUP=10-A
+LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=yonetim
+```
+
+**Kurulum programını kendiniz derlemek için:** [Inno Setup 6.3+](https://jrsoftware.org/isinfo.php) kurun ve şu komutları çalıştırın:
+```bat
+cargo build --release --workspace
+iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
+```
+Çıktı `dist\LabKilit-Setup-1.0.0-x64.exe` olur. GitHub Actions bu adımı her `v*` etiketinde otomatik yapar.
+
+### Yönetim panelinden öğrenci kurulum paketi
+
+Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar:
+`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
+Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler.
+Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir. Yönetim bilgisayarının güvenlik duvarı kuralları da tek tıkla (yönetici onayıyla) eklenebilir.
+
+### Linux (Debian / Ubuntu / Pardus)
+
+```bash
+sudo apt install ./lab-istemci_*.deb   # öğrenci: tüm kullanıcılar için otomatik başlar (/etc/xdg/autostart)
+sudo apt install ./lab-yonetim_*.deb   # öğretmen: uygulama menüsüne eklenir
+```
+İstemci ayarları `/etc/lab-kilit/kurulum.json` dosyasından da okunur.
+
+### Elle kurulum
+
+#### 1. Öğretmen bilgisayarı
 1. `lab-yonetim.exe` dosyasını çalıştırın.
 2. Güvenlik duvarında şu portlara izin verin (yönetici komut isteminde):
    ```bat
@@ -59,7 +103,7 @@ cargo build --release
    ```
 3. **Anahtarlar → Şifre Anahtar** bölümünden en az bir öğretmen şifresi oluşturun.
 
-### 2. Öğrenci bilgisayarları
+#### 2. Öğrenci bilgisayarları
 1. `lab-istemci.exe` dosyasını örneğin `C:\Program Files\LabKilit\` klasörüne kopyalayın.
 2. Güvenlik duvarında TCP 7880 portuna izin verin:
    ```bat
@@ -106,9 +150,12 @@ lab-yonetim --konsol
 
 ```
 common/    paylaşılan kod: modeller, protokol, çerçeveleme, Argon2/SHA-256,
-           dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları
+           dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları,
+           kurulum.rs kurulum ayarları ve dağıtım betikleri
 yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
            net.rs ağ sunucusu, state.rs kalıcı veri, console.rs konsol modu
+installer/ Inno Setup betiği (LabKilit-Setup.exe)
+packaging/ Linux .desktop dosyaları (deb paketleri için)
 istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, popup.rs bildirim,
            transfer_ui.rs dosya gönderme, platform.rs Windows/Linux işlemleri
 ```

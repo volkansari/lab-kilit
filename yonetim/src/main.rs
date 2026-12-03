@@ -13,6 +13,7 @@ mod win_keys;
 mod win_notify;
 mod win_school;
 mod win_settings;
+mod win_setup;
 mod win_transfer;
 
 use eframe::egui;

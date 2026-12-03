@@ -9,7 +9,7 @@ use lab_common::{SERVER_FILE_PORT, SERVER_PORT, VERSION};
 
 use crate::state::{lock, SharedRef};
 use crate::widgets::{dialog, tool_button, Target};
-use crate::{win_announce, win_control, win_keys, win_notify, win_school, win_settings, win_transfer};
+use crate::{win_announce, win_control, win_keys, win_notify, win_school, win_settings, win_setup, win_transfer};
 
 struct CardInfo {
     id: String,
@@ -54,6 +54,7 @@ pub struct App {
     ann: win_announce::AnnWin,
     notif: win_notify::NotifWin,
     settings: win_settings::SettingsWin,
+    setup: win_setup::SetupWin,
     control: win_control::ControlWin,
     transfer: win_transfer::TransferWin,
     about: bool,
@@ -83,6 +84,7 @@ impl App {
             ann: Default::default(),
             notif: Default::default(),
             settings: Default::default(),
+            setup: Default::default(),
             control: Default::default(),
             transfer: Default::default(),
             about: false,
@@ -120,6 +122,9 @@ impl App {
                     ui.separator();
                     if tool_button(ui, "⚙", "Ayarlar", Color32::from_rgb(120, 125, 135)).clicked() {
                         self.settings.open_win(&self.sh);
+                    }
+                    if tool_button(ui, "📦", "Kurulum", Color32::from_rgb(150, 100, 40)).clicked() {
+                        self.setup.open_win(&self.sh);
                     }
                     ui.separator();
                     if tool_button(ui, "🔒", "Hepsini Kilitle", Color32::from_rgb(200, 55, 55)).clicked() {
@@ -600,6 +605,7 @@ impl eframe::App for App {
         self.ann.show(ctx, &self.sh);
         self.notif.show(ctx, &self.sh);
         self.settings.show(ctx, &self.sh);
+        self.setup.show(ctx);
         self.control.show(ctx, &self.sh, &self.selected);
         self.transfer.show(ctx, &self.sh, &self.selected);
         self.dialogs(ctx);

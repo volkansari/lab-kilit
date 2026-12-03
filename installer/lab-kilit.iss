@@ -1,0 +1,156 @@
+﻿; Lab Kilit - Windows kurulum programı (Inno Setup 6.3+)
+;
+; Derleme (depo kökünden, önce: cargo build --release --workspace):
+;   iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
+; Çıktı: dist\LabKilit-Setup-<sürüm>-x64.exe
+;
+; Sessiz kurulum örnekleri:
+;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci /SUNUCU=192.168.1.10 /GRUP=10-A
+;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=yonetim
+; /SUNUCU verilmezse istemci yönetim bilgisayarını ağda otomatik bulur.
+
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#define AppName "Lab Kilit"
+#define BinDir "..\target\release"
+
+[Setup]
+AppId={{6F1C7E2A-4B8D-4E6A-9C3B-1A2D5E7F9B10}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=Lab Kilit
+DefaultDirName={autopf}\LabKilit
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\dist
+OutputBaseFilename=LabKilit-Setup-{#AppVersion}-x64
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+LicenseFile=..\LICENSE
+UninstallDisplayIcon={app}\lab-yonetim.exe
+UninstallDisplayName={#AppName}
+CloseApplications=yes
+
+[Languages]
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Types]
+Name: "ogretmen"; Description: "Öğretmen / yönetim bilgisayarı"
+Name: "ogrenci"; Description: "Öğrenci bilgisayarı"
+Name: "tam"; Description: "Tam kurulum (yönetim + istemci)"
+Name: "ozel"; Description: "Özel kurulum"; Flags: iscustom
+
+[Components]
+Name: "yonetim"; Description: "Yönetim paneli (lab-yonetim)"; Types: ogretmen tam
+Name: "istemci"; Description: "Öğrenci istemcisi (lab-istemci, kilit ekranı)"; Types: ogrenci tam
+
+[Tasks]
+Name: "guvenlikduvari"; Description: "Güvenlik duvarında gerekli portlara izin ver"; GroupDescription: "Ağ:"
+Name: "otobaslat"; Description: "İstemciyi tüm kullanıcılar için oturum açılışında başlat"; GroupDescription: "İstemci:"; Components: istemci
+Name: "gonderkisayol"; Description: "Masaüstüne ""Dosya Gönder"" kısayolu koy"; GroupDescription: "İstemci:"; Components: istemci
+Name: "masaustu"; Description: "Masaüstüne yönetim paneli kısayolu koy"; GroupDescription: "Yönetim:"; Components: yonetim
+
+[Files]
+Source: "{#BinDir}\lab-yonetim.exe"; DestDir: "{app}"; Components: yonetim; Flags: ignoreversion
+Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}"; Components: istemci; Flags: ignoreversion
+; Yönetim panelindeki "Kurulum" penceresinin öğrenci paketi oluşturabilmesi için istemcinin bir kopyası
+Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}\dagitim"; Components: yonetim and not istemci; Flags: ignoreversion
+Source: "..\README.md"; DestDir: "{app}"; DestName: "BENIOKU.md"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\Lab Kilit Yönetim"; Filename: "{app}\lab-yonetim.exe"; Components: yonetim
+Name: "{group}\Lab Kilit Yönetim (konsol)"; Filename: "{app}\lab-yonetim.exe"; Parameters: "--konsol"; Components: yonetim
+Name: "{autodesktop}\Lab Kilit Yönetim"; Filename: "{app}\lab-yonetim.exe"; Components: yonetim; Tasks: masaustu
+Name: "{group}\Lab Kilit Dosya Gönder"; Filename: "{app}\lab-istemci.exe"; Parameters: "gonder"; Components: istemci
+Name: "{commondesktop}\Lab Kilit Dosya Gönder"; Filename: "{app}\lab-istemci.exe"; Parameters: "gonder"; Components: istemci; Tasks: gonderkisayol
+Name: "{group}\Lab Kilit Kaldır"; Filename: "{uninstallexe}"
+
+[Registry]
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LabKilit"; ValueData: """{app}\lab-istemci.exe"""; Flags: uninsdeletevalue; Components: istemci; Tasks: otobaslat
+
+[Run]
+; Güvenlik duvarı: önce eski kurallar silinir, sonra eklenir (yeniden kurulumda çift kural oluşmaz).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit TCP"""; Flags: runhidden; Components: yonetim; Tasks: guvenlikduvari
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit UDP"""; Flags: runhidden; Components: yonetim; Tasks: guvenlikduvari
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit TCP"" dir=in action=allow protocol=TCP localport=7877,7878"; Flags: runhidden; Components: yonetim; Tasks: guvenlikduvari; StatusMsg: "Güvenlik duvarı ayarlanıyor..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit UDP"" dir=in action=allow protocol=UDP localport=7879"; Flags: runhidden; Components: yonetim; Tasks: guvenlikduvari
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit Dosya"""; Flags: runhidden; Components: istemci; Tasks: guvenlikduvari
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit Dosya"" dir=in action=allow protocol=TCP localport=7880"; Flags: runhidden; Components: istemci; Tasks: guvenlikduvari
+; Kurulum bitince
+Filename: "{app}\lab-yonetim.exe"; Description: "Lab Kilit Yönetim panelini başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser; Components: yonetim
+Filename: "{app}\lab-istemci.exe"; Description: "Lab Kilit istemcisini şimdi başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser unchecked; Components: istemci
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-istemci.exe"; Flags: runhidden; RunOnceId: "KillIstemci"
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-yonetim.exe"; Flags: runhidden; RunOnceId: "KillYonetim"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit TCP"""; Flags: runhidden; RunOnceId: "FwTcp"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit UDP"""; Flags: runhidden; RunOnceId: "FwUdp"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit Dosya"""; Flags: runhidden; RunOnceId: "FwDosya"
+
+[UninstallDelete]
+Type: files; Name: "{app}\kurulum.json"
+Type: dirifempty; Name: "{app}\dagitim"
+
+[Code]
+var
+  ServerPage: TInputQueryWizardPage;
+
+procedure InitializeWizard;
+begin
+  ServerPage := CreateInputQueryPage(wpSelectTasks,
+    'İstemci ayarları',
+    'Öğrenci bilgisayarı hangi yönetim bilgisayarına bağlansın?',
+    'Sunucu adresini boş bırakırsanız istemci yönetim bilgisayarını yerel ağda otomatik bulur. ' +
+    'Yönetim bilgisayarı farklı bir alt ağdaysa IP adresini yazın. Grup (sınıf) isteğe bağlıdır; ' +
+    'öğretmen daha sonra panelden de atayabilir.');
+  ServerPage.Add('Yönetim bilgisayarı adresi (ör. 192.168.1.10):', False);
+  ServerPage.Add('Grup / sınıf (ör. 10-A):', False);
+  ServerPage.Values[0] := ExpandConstant('{param:SUNUCU|}');
+  ServerPage.Values[1] := ExpandConstant('{param:GRUP|}');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = ServerPage.ID) and not WizardIsComponentSelected('istemci');
+end;
+
+function JsonEscape(const S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '\', '\\', True);
+  StringChangeEx(Result, '"', '\"', True);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  { Güncelleme sırasında çalışan programlar dosyaları kilitlemesin. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im lab-istemci.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im lab-yonetim.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Lines: TArrayOfString;
+begin
+  if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
+  begin
+    { Makine geneli istemci ayarları: yalnızca yöneticinin yazabildiği program klasöründe durur.
+      Türkçe karakterler için UTF-8 yazılır. }
+    SetArrayLength(Lines, 4);
+    Lines[0] := '{';
+    Lines[1] := '  "server": "' + JsonEscape(Trim(ServerPage.Values[0])) + '",';
+    Lines[2] := '  "group": "' + JsonEscape(Trim(ServerPage.Values[1])) + '"';
+    Lines[3] := '}';
+    SaveStringsToUTF8File(ExpandConstant('{app}\kurulum.json'), Lines, False);
+  end;
+end;

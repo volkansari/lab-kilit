@@ -4,6 +4,7 @@
 
 pub mod crypto;
 pub mod discovery;
+pub mod kurulum;
 pub mod models;
 pub mod net;
 pub mod protocol;

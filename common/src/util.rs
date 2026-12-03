@@ -30,7 +30,8 @@ pub fn incoming_dir() -> PathBuf {
 
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    // Windows araçlarının (ör. Inno Setup, Not Defteri) eklediği UTF-8 BOM'u atla.
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
 /// Önce geçici dosyaya yazıp sonra yeniden adlandırır (yarım yazılmış dosya kalmaz).
