@@ -183,7 +183,7 @@ fn api_err(e: ureq::Error) -> String {
                 format!("Google hatası ({code}): {msg}")
             }
         }
-        ureq::Error::Transport(t) => format!("İnternet bağlantı hatası: {t}"),
+        ureq::Error::Transport(t) => format!("İnternet bağlantı hatası: {}", crate::http::transport_error(&t)),
     }
 }
 
@@ -287,7 +287,7 @@ pub struct DriveApi {
 impl DriveApi {
     pub fn new(cfg: &DriveConfig) -> Self {
         Self {
-            agent: ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(120)).build(),
+            agent: crate::http::builder().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(120)).build(),
             client_id: cfg.client_id.trim().to_string(),
             client_secret: cfg.client_secret.trim().to_string(),
             refresh_token: cfg.refresh_token.clone(),
@@ -622,7 +622,7 @@ pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &s
     };
     lock(sh).drive_status.auth_url = None;
 
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+    let agent = crate::http::builder().timeout(Duration::from_secs(30)).build();
     let v: Value = agent
         .post(TOKEN_URL)
         .send_form(&[
@@ -654,7 +654,7 @@ pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &s
 }
 
 fn agent_revoke(token: &str) -> Result<(), String> {
-    ureq::post(REVOKE_URL).send_form(&[("token", token)]).map_err(api_err)?;
+    crate::http::builder().build().post(REVOKE_URL).send_form(&[("token", token)]).map_err(api_err)?;
     Ok(())
 }
 

@@ -108,7 +108,7 @@ pub struct Release {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::http::builder()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(60))
         .user_agent("lab-kilit-yonetim")
@@ -124,7 +124,7 @@ fn fetch_release(url: &str) -> Result<GhRelease, String> {
             ureq::Error::Status(403 | 429, _) => "GitHub istek sınırı aşıldı, daha sonra tekrar deneyin.".to_string(),
             ureq::Error::Status(404, _) => "Bu sürüm GitHub'da bulunamadı.".to_string(),
             ureq::Error::Status(code, _) => format!("GitHub yanıtı: {code}"),
-            ureq::Error::Transport(t) => format!("GitHub'a bağlanılamadı: {t}"),
+            ureq::Error::Transport(t) => format!("GitHub'a bağlanılamadı: {}", crate::http::transport_error(&t)),
         })?;
     resp.into_json().map_err(|e| format!("GitHub yanıtı okunamadı: {e}"))
 }
@@ -162,7 +162,7 @@ fn download_small(asset: &GhAsset) -> Result<Vec<u8>, String> {
     agent()
         .get(&asset.browser_download_url)
         .call()
-        .map_err(|e| format!("{} indirilemedi: {e}", asset.name))?
+        .map_err(|e| format!("{} indirilemedi: {}", asset.name, crate::http::describe(&e)))?
         .into_reader()
         .take(1 << 20)
         .read_to_end(&mut out)
@@ -204,7 +204,7 @@ pub fn prepare_client_files(version: &str, platforms: &[String], progress: &dyn 
         if sha256_file(&path).as_deref() != Some(want.as_str()) {
             let asset = find(&files.file)?;
             progress(format!("{} indiriliyor ({})…", files.file, lab_common::util::human_size(asset.size)));
-            let resp = agent().get(&asset.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {e}", files.file))?;
+            let resp = agent().get(&asset.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {}", files.file, crate::http::describe(&e)))?;
             let part = dir.join(format!("{}.part", files.file));
             let mut w = BufWriter::new(File::create(&part).map_err(|e| e.to_string())?);
             std::io::copy(&mut resp.into_reader(), &mut w).map_err(|e| format!("{} indirilirken bağlantı kesildi: {e}", files.file))?;
@@ -251,7 +251,7 @@ fn download(rel: &Release, progress: &dyn Fn(u64, u64)) -> Result<Vec<PathBuf>, 
     agent()
         .get(&sums_asset.browser_download_url)
         .call()
-        .map_err(|e| format!("Doğrulama listesi indirilemedi: {e}"))?
+        .map_err(|e| format!("Doğrulama listesi indirilemedi: {}", crate::http::describe(&e)))?
         .into_reader()
         .take(1 << 20)
         .read_to_string(&mut sums)
@@ -265,7 +265,7 @@ fn download(rel: &Release, progress: &dyn Fn(u64, u64)) -> Result<Vec<PathBuf>, 
     for a in assets {
         let want = sum_for(&sums, &a.name).ok_or_else(|| format!("{} doğrulama listesinde yok.", a.name))?;
         let path = dir.join(&a.name);
-        let resp = agent().get(&a.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {e}", a.name))?;
+        let resp = agent().get(&a.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {}", a.name, crate::http::describe(&e)))?;
         let mut reader = resp.into_reader();
         let mut w = BufWriter::new(File::create(&path).map_err(|e| e.to_string())?);
         let mut hasher = Sha256::new();

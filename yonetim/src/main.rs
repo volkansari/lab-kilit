@@ -4,6 +4,7 @@
 mod app;
 mod console;
 mod drive;
+mod http;
 mod media;
 mod net;
 mod state;
