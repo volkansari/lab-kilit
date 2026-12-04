@@ -103,6 +103,12 @@ impl Agent {
         self.send(ToServer::Status { locked: self.locked, unlocked_by: self.unlocked_by.clone() });
     }
 
+    /// Kilitlenirse açılabilir mi: yönetim paneline bağlı (panel / mobil kod) veya USB anahtar kayıtlı.
+    fn can_unlock_later(&self) -> bool {
+        self.to_server.is_some()
+            || self.cfg.bundle.as_ref().is_some_and(|b| b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })))
+    }
+
     fn lock_screen_data(&self) -> LockScreenData {
         let b = self.cfg.bundle.clone().unwrap_or_default();
         let media = if b.settings.show_media {
@@ -502,19 +508,28 @@ fn start_drive_sync(me: &AgentRef) {
 
 fn handle_ctrl(me: AgentRef, mut stream: TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    if let Ok(CtrlReq::Peers) = read_frame::<_, CtrlReq>(&mut stream) {
-        let resp = {
-            let a = lock(&me);
-            CtrlResp {
-                hostname: a.hostname.clone(),
-                secret: a.cfg.bundle.as_ref().map(|b| b.lab_secret.clone()).unwrap_or_default(),
-                peers: a.resolved_peers(),
-                connected: a.to_server.is_some(),
-                allow_peer_transfer: a.settings().allow_peer_transfer,
+    let Ok(req) = read_frame::<_, CtrlReq>(&mut stream) else { return };
+    let resp = {
+        let mut a = lock(&me);
+        if let CtrlReq::Lock = req {
+            // Açılamayacak bir kilide girilmesin: sunucu bağlantısı ya da USB anahtar gerekir.
+            if a.can_unlock_later() && !a.locked {
+                a.set_locked(&me, true, None);
+                a.log("🔒 Bilgisayar, istemci penceresinden kilitlendi");
             }
-        };
-        let _ = write_frame(&mut stream, &resp);
-    }
+        }
+        CtrlResp {
+            hostname: a.hostname.clone(),
+            secret: a.cfg.bundle.as_ref().map(|b| b.lab_secret.clone()).unwrap_or_default(),
+            peers: a.resolved_peers(),
+            connected: a.to_server.is_some(),
+            allow_peer_transfer: a.settings().allow_peer_transfer,
+            group: a.cfg.group.clone(),
+            server: a.server_ip.map(|i| i.to_string()).unwrap_or_else(|| a.cfg.server.clone()),
+            can_lock: a.can_unlock_later(),
+        }
+    };
+    let _ = write_frame(&mut stream, &resp);
 }
 
 fn net_loop(me: AgentRef) {

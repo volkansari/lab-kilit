@@ -40,6 +40,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - Windows'ta kilitliyken Win tuşu, Alt+Tab, Alt+F4, Alt+Esc ve Ctrl+Esc engellenir; Görev Yöneticisi kapatılır. Kilit ekranı zorla kapatılırsa ajan 2 saniye içinde yeniden açar.
 - Sunucuya ulaşılamasa da son alınan anahtarlarla çevrimdışı açılabilir.
 - **Bilgisayarlar arası dosya transferi:** `lab-istemci gonder` penceresinden başka bir öğrenciye veya öğretmene dosya gönderilir. Gelen dosyalar `~/LabKilit/Gelen` klasörüne kaydedilir ve bildirim gösterilir.
+- **İstemci penceresi menüsü:** Dosya gönderme penceresinin (masaüstündeki "Lab Kilit Dosya Gönder" kısayolu) üstünde **🔒 Kilitle** ve **❓ Hakkında** menüleri vardır. Kilitle, onay sorup bilgisayarı kilitler; kilidi öğretmen açar. Yönetim paneline bağlı değilken ve USB anahtar kayıtlı değilken kilitleme engellenir, çünkü kilidi açacak bir yol olmaz. Hakkında; sürümü, bilgisayar adını, grubu ve yönetim bilgisayarı bağlantısını gösterir.
 - Sunucu, yerel ağda UDP yayınıyla **otomatik bulunur**; adres girmek gerekmez.
 
 ## Derleme

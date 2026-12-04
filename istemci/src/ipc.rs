@@ -61,13 +61,21 @@ pub struct PopupData {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum CtrlReq {
     Peers,
+    /// Öğrenci bilgisayarı kendisi kilitler (istemci penceresindeki "Kilitle" menüsü).
+    Lock,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CtrlResp {
     pub hostname: String,
     pub secret: String,
     pub peers: Vec<PeerInfo>,
     pub connected: bool,
     pub allow_peer_transfer: bool,
+    pub group: String,
+    /// Bağlı olunan yönetim bilgisayarının adresi (bağlı değilse ayarlardaki adres)
+    pub server: String,
+    /// Kilitlenirse açılabilir mi? (Sunucuya bağlı veya USB anahtar kayıtlı.)
+    pub can_lock: bool,
 }

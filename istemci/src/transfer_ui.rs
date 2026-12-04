@@ -9,7 +9,7 @@ use eframe::egui::{self, Align, Color32, Layout, RichText};
 use lab_common::net::{connect, read_frame, write_frame};
 use lab_common::transfer::send_file;
 use lab_common::util::{human_size, incoming_dir, open_path};
-use lab_common::{CLIENT_FILE_PORT, LOCAL_CTRL_PORT};
+use lab_common::{CLIENT_FILE_PORT, LOCAL_CTRL_PORT, VERSION};
 
 use crate::ipc::{CtrlReq, CtrlResp};
 
@@ -27,35 +27,166 @@ struct TransferApp {
     selected: Option<String>,
     files: Vec<PathBuf>,
     progress: Arc<Mutex<Progress>>,
+    /// "Kilitle" onay penceresi açık
+    confirm_lock: bool,
+    lock_error: Option<String>,
+    about: bool,
 }
 
-fn fetch() -> Result<CtrlResp, String> {
+/// Ajana yerel kontrol portundan istek gönderir.
+fn ask(req: CtrlReq) -> Result<CtrlResp, String> {
     let mut s = connect(&format!("127.0.0.1:{LOCAL_CTRL_PORT}"), LOCAL_CTRL_PORT, Duration::from_secs(2))
         .map_err(|_| "Lab Kilit istemcisi çalışmıyor. Önce lab-istemci programını başlatın.".to_string())?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-    write_frame(&mut s, &CtrlReq::Peers).map_err(|e| e.to_string())?;
+    write_frame(&mut s, &req).map_err(|e| e.to_string())?;
     read_frame(&mut s).map_err(|e| e.to_string())
+}
+
+fn fetch() -> Result<CtrlResp, String> {
+    ask(CtrlReq::Peers)
 }
 
 pub fn run(files: Vec<PathBuf>) {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Lab Kilit - Dosya Gönder").with_icon(crate::app_icon()).with_inner_size([560.0, 600.0]),
+        viewport: egui::ViewportBuilder::default().with_title("Lab Kilit İstemci").with_icon(crate::app_icon()).with_inner_size([560.0, 620.0]),
         centered: true,
         ..Default::default()
     };
     let _ = eframe::run_native(
-        "Lab Kilit - Dosya Gönder",
+        "Lab Kilit İstemci",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::light());
             let files = files.into_iter().filter(|p| p.is_file()).collect();
-            Ok(Box::new(TransferApp { info: fetch(), selected: None, files, progress: Default::default() }))
+            Ok(Box::new(TransferApp {
+                info: fetch(),
+                selected: None,
+                files,
+                progress: Default::default(),
+                confirm_lock: false,
+                lock_error: None,
+                about: false,
+            }))
         }),
     );
 }
 
+impl TransferApp {
+    /// Üst menü: Kilitle ve Hakkında.
+    fn menu(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            egui::menu::bar(ui, |ui| {
+                let can_lock = self.info.as_ref().is_ok_and(|i| i.can_lock);
+                let btn = ui
+                    .add_enabled(can_lock, egui::Button::new("🔒 Kilitle"))
+                    .on_hover_text("Bu bilgisayarı kilitler. Kilidi öğretmen açar.")
+                    .on_disabled_hover_text(
+                        "Yönetim paneline bağlı değilken kilitlenemez: kilidi açacak bir yol (panel, mobil kod veya USB anahtar) yok.",
+                    );
+                if btn.clicked() {
+                    self.confirm_lock = true;
+                    self.lock_error = None;
+                }
+                if ui.button("❓ Hakkında").clicked() {
+                    self.about = true;
+                }
+            });
+        });
+    }
+
+    fn lock_dialog(&mut self, ctx: &egui::Context) {
+        if !self.confirm_lock {
+            return;
+        }
+        egui::Window::new("Bilgisayarı kilitle")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(RichText::new("Bu bilgisayar kilitlensin mi?").size(16.0).strong());
+                ui.label("Kilidi öğretmen açar: yönetim panelinden, telefondaki 5 haneli kodla veya USB anahtarla.");
+                if let Some(e) = &self.lock_error {
+                    ui.colored_label(Color32::RED, e);
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let lock_btn = egui::Button::new(RichText::new("🔒 Kilitle").color(Color32::WHITE)).fill(Color32::from_rgb(200, 55, 55));
+                    if ui.add(lock_btn).clicked() {
+                        match ask(CtrlReq::Lock) {
+                            Ok(resp) if resp.can_lock => {
+                                self.info = Ok(resp);
+                                self.confirm_lock = false;
+                            }
+                            Ok(resp) => {
+                                self.info = Ok(resp);
+                                self.lock_error = Some("Yönetim paneline bağlantı yok; kilitlenmedi.".into());
+                            }
+                            Err(e) => self.lock_error = Some(e),
+                        }
+                    }
+                    if ui.button("Vazgeç").clicked() {
+                        self.confirm_lock = false;
+                    }
+                });
+            });
+    }
+
+    fn about_dialog(&mut self, ctx: &egui::Context) {
+        if !self.about {
+            return;
+        }
+        let info = self.info.as_ref().ok().cloned();
+        let mut open = true;
+        egui::Window::new("Hakkında")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("🔒").size(48.0).color(Color32::from_rgb(30, 120, 200)));
+                    ui.heading(format!("Lab Kilit İstemci  v{VERSION}"));
+                    ui.label("Bilgisayar laboratuvarı kilit ve yönetim sistemi");
+                    ui.label("Rust + egui ile yazılmıştır.");
+                    ui.label("Developed by Volkan Sarı with AI assistance.");
+                    ui.label("Licensed under MIT.");
+                });
+                ui.separator();
+                egui::Grid::new("about").num_columns(2).show(ui, |ui| {
+                    ui.label("Bilgisayar:");
+                    ui.label(info.as_ref().map(|i| i.hostname.clone()).unwrap_or_else(|| "-".into()));
+                    ui.end_row();
+                    ui.label("Grup:");
+                    ui.label(info.as_ref().map(|i| i.group.clone()).filter(|g| !g.is_empty()).unwrap_or_else(|| "-".into()));
+                    ui.end_row();
+                    ui.label("Yönetim bilgisayarı:");
+                    ui.label(match &info {
+                        Some(i) if i.connected => format!("{} (bağlı)", i.server),
+                        Some(i) if !i.server.is_empty() => format!("{} (bağlı değil)", i.server),
+                        Some(_) => "Ağda aranıyor (bağlı değil)".into(),
+                        None => "İstemci çalışmıyor".into(),
+                    });
+                    ui.end_row();
+                    ui.label("Dosya portu:");
+                    ui.label(format!("TCP {CLIENT_FILE_PORT}"));
+                    ui.end_row();
+                    ui.label("Gelen dosyalar:");
+                    ui.label(incoming_dir().display().to_string());
+                    ui.end_row();
+                });
+                if ui.button("📥 Gelen dosyalar klasörünü aç").clicked() {
+                    open_path(&incoming_dir());
+                }
+            });
+        self.about = open;
+    }
+}
+
 impl eframe::App for TransferApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.menu(ctx);
+        self.lock_dialog(ctx);
+        self.about_dialog(ctx);
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             if let Some(p) = f.path {
                 if p.is_file() && !self.files.contains(&p) {
