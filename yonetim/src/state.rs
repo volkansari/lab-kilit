@@ -157,6 +157,7 @@ impl Shared {
         if data.lab_secret.is_empty() {
             data.lab_secret = random_token(16);
         }
+        data.settings.migrate();
         if !data.lessons_initialized {
             data.lessons = default_lessons();
             data.lessons_initialized = true;

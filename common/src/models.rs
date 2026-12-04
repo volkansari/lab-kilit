@@ -185,6 +185,21 @@ pub struct Settings {
     pub show_media: bool,
 }
 
+/// 1.5 ve öncesinin varsayılan kilit mesajı (artık olmayan öğretmen şifresinden söz eder).
+const OLD_LOCK_MESSAGE: &str =
+    "Bu bilgisayar kilitlidir. Kullanmak için öğretmen şifresini girin veya USB anahtarı takın.";
+
+impl Settings {
+    /// Eski sürümlerden kalan kayıtlı ayarları günceller. Değişiklik olduysa `true` döner.
+    pub fn migrate(&mut self) -> bool {
+        if self.lock_message.trim() == OLD_LOCK_MESSAGE {
+            self.lock_message = Settings::default().lock_message;
+            return true;
+        }
+        false
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -396,5 +411,24 @@ mod tests {
         let b: ClientBundle = serde_json::from_str(r#"{"group":"10-A"}"#).unwrap();
         assert!(b.media.is_empty());
         assert!(b.settings.show_media);
+    }
+}
+
+#[cfg(test)]
+mod settings_migrate_tests {
+    use super::*;
+
+    #[test]
+    fn replaces_old_default_lock_message() {
+        let mut s = Settings { lock_message: OLD_LOCK_MESSAGE.into(), ..Settings::default() };
+        assert!(s.migrate());
+        assert_eq!(s.lock_message, Settings::default().lock_message);
+    }
+
+    #[test]
+    fn keeps_custom_lock_message() {
+        let mut s = Settings { lock_message: "Okulumuzun kendi mesajı".into(), ..Settings::default() };
+        assert!(!s.migrate());
+        assert_eq!(s.lock_message, "Okulumuzun kendi mesajı");
     }
 }
