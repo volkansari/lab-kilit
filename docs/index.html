@@ -172,7 +172,12 @@
   .gallery figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
   .gallery figure img { width: 100%; cursor: zoom-in; }
   .gallery figcaption { padding: 12px 16px; font-size: .94rem; color: var(--muted); border-top: 1px solid var(--line); }
-  @media (max-width: 720px) { .gallery { grid-template-columns: 1fr; } }
+  .gallery figure.wide { grid-column: 1 / -1; }
+  .gallery .pic { flex: 1; background: #e9eef6; padding: 18px; display: grid; place-items: center; min-height: 160px; }
+  .gallery .pic img { width: auto; max-width: 100%; border-radius: 8px; box-shadow: 0 6px 18px rgba(19,50,95,.15); }
+  .gallery figure.dialog { display: flex; flex-direction: column; }
+  .gallery figure.dialog figcaption { margin-top: auto; }
+  @media (max-width: 720px) { .gallery { grid-template-columns: 1fr; } .gallery .pic { padding: 10px; } }
   .lightbox { position: fixed; inset: 0; background: rgba(5,12,25,.88); display: none; place-items: center; z-index: 50; padding: 16px; cursor: zoom-out; }
   .lightbox.open { display: grid; }
   .lightbox img { max-height: 92vh; border-radius: 8px; }
@@ -238,8 +243,8 @@
       <p class="meta">Son sürüm: <b id="ver">—</b> · Windows · Pardus · Debian · Ubuntu · Android · iPhone</p>
     </div>
     <div class="hero-shots">
-      <div class="shot back"><div class="bar"><i></i><i></i><i></i></div><img src="img/yonetim-kontrol.png" alt="Lab Kilit yönetim paneli ve Kontrol penceresi" width="1280" height="800"></div>
-      <div class="shot front"><img src="img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı" width="1600" height="900"></div>
+      <div class="shot back"><div class="bar"><i></i><i></i><i></i></div><img src="img/yonetim-ana-ekran.png" alt="Lab Kilit yönetim paneli; bilgisayar kartında öğrenci ekranının önizlemesi" width="1282" height="833"></div>
+      <div class="shot front"><img src="img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı" width="1279" height="803"></div>
     </div>
   </div>
 </section>
@@ -310,10 +315,14 @@
     <h2>Yakından bakın</h2>
     <p class="sub">Görüntüyü büyütmek için üzerine dokunun.</p>
     <div class="gallery">
-      <figure><img loading="lazy" src="img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı" width="1280" height="800"><figcaption>Yönetim paneli: bilgisayar kartları, araç çubuğu ve toplu işlemler.</figcaption></figure>
-      <figure><img loading="lazy" src="img/kilit-ekrani.png" alt="Kilit ekranı" width="1600" height="900"><figcaption>Kilit ekranı: okul adı, saat, ders durumu ve duyurular.</figcaption></figure>
-      <figure><img loading="lazy" src="img/yonetim-kontrol.png" alt="Kontrol penceresi" width="1280" height="800"><figcaption>Kontrol: kilitleme, mesaj, program açma, güç komutları ve olay günlüğü.</figcaption></figure>
-      <figure><img loading="lazy" src="img/bildirim.png" alt="Bildirim penceresi"><figcaption>Öğrenci bilgisayarında açılan bildirim penceresi.</figcaption></figure>
+      <figure><img loading="lazy" src="img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı; bilgisayar kartında ekran önizlemesi" width="1282" height="833"><figcaption>Yönetim paneli: araç çubuğu, toplu işlemler ve canlı ekran önizlemeli bilgisayar kartları. Karta çift tıklayınca uzak masaüstü açılır.</figcaption></figure>
+      <figure><img loading="lazy" src="img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı" width="1279" height="803"><figcaption>Kilit ekranı: saat, ders durumu, duyurular ve Lab Kilit Mobil kodu ile kilit açma.</figcaption></figure>
+      <figure class="wide"><img loading="lazy" src="img/uzak-masaustu-drive.jpg" alt="Uzak masaüstü penceresinde öğrenci bilgisayarı; Google Drive'dan gelen dosya bildirimi" width="1600" height="781"><figcaption>Uzak masaüstü: öğrenci ekranını izleyin, fare ve klavyeyle kontrol edin. Öğretmenin Google Drive'daki sınıf klasörüne yüklediği dosya öğrenci bilgisayarına kendiliğinden iner.</figcaption></figure>
+      <figure><img loading="lazy" src="img/kilit-acik-ders-sayaci.jpg" alt="Kilidi açılmış Pardus masaüstü; sağ üstte ders sayacı" width="1280" height="802"><figcaption>Kilit açıldıktan sonra: Pardus masaüstünde dersin bitimine kalan süre gösterilir.</figcaption></figure>
+      <figure class="dialog"><div class="pic"><img loading="lazy" src="img/kontrol.png" alt="Kontrol penceresi" width="659" height="657"></div><figcaption>Kontrol: kilitleme, mesaj, program açma, güç komutları, uzak masaüstü ve olay günlüğü.</figcaption></figure>
+      <figure class="dialog"><div class="pic"><img loading="lazy" src="img/istemci-guncelleme.png" alt="Öğrenci Bilgisayarlarını Güncelle penceresi" width="778" height="234"></div><figcaption>Uzaktan güncelleme: öğrenci bilgisayarlarını tek tıkla panelin sürümüne yükseltin.</figcaption></figure>
+      <figure class="dialog"><div class="pic"><img loading="lazy" src="img/dosya-transferi.png" alt="Dosya Transferi penceresi" width="659" height="290"></div><figcaption>Dosya transferi: seçili bilgisayarlara, bir gruba ya da herkese dosya gönderin; öğrencilerden gelen dosyaları toplayın.</figcaption></figure>
+      <figure class="dialog"><div class="pic"><img loading="lazy" src="img/kilit-ekrani-medya.png" alt="Kilit Ekranı Medyası penceresi" width="740" height="283"></div><figcaption>Kilit ekranı medyası: bilgisayar kilitliyken sırayla tam ekran resim ve video gösterin.</figcaption></figure>
     </div>
   </div>
 </section>
