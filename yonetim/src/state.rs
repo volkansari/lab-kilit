@@ -34,6 +34,8 @@ pub struct ServerData {
     pub drive: crate::drive::DriveConfig,
     /// Kilit ekranı medyası (sırası gösterim sırasıdır)
     pub media: Vec<MediaItem>,
+    /// Panel açılışında GitHub'da yeni sürüm denetlenmesin
+    pub skip_update_check: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]

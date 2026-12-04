@@ -104,6 +104,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit Dosya"" dir=in action=allow protocol=TCP localport=7880"; Flags: runhidden; Components: istemci; Tasks: guvenlikduvari
 ; Kurulum bitince
 Filename: "{app}\lab-yonetim.exe"; Description: "Lab Kilit Yönetim panelini başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser; Components: yonetim
+; Panelden yapılan güncellemede (/PANELIBASLAT=1) kurulum bitince panel yeniden açılır.
+Filename: "{app}\lab-yonetim.exe"; Flags: nowait runasoriginaluser; Components: yonetim; Check: PanelBaslat
 Filename: "{app}\lab-istemci.exe"; Description: "Lab Kilit istemcisini şimdi başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser unchecked; Components: istemci
 
 [UninstallRun]
@@ -140,6 +142,11 @@ begin
   Result := (PageID = ServerPage.ID) and not WizardIsComponentSelected('istemci');
 end;
 
+function PanelBaslat: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:PANELIBASLAT|0}') = '1');
+end;
+
 function JsonEscape(const S: String): String;
 begin
   Result := S;
@@ -163,6 +170,11 @@ var
 begin
   if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
   begin
+    { Sessiz güncelleme (ör. panelden "İndir ve Kur") sunucu/grup vermezse mevcut istemci
+      ayarları korunur; aksi halde boş değerlerle üzerine yazılırdı. }
+    if WizardSilent and (ExpandConstant('{param:SUNUCU|}') = '') and (ExpandConstant('{param:GRUP|}') = '')
+       and FileExists(ExpandConstant('{app}\kurulum.json')) then
+      exit;
     { Makine geneli istemci ayarları: yalnızca yöneticinin yazabildiği program klasöründe durur.
       Türkçe karakterler için UTF-8 yazılır. }
     SetArrayLength(Lines, 4);

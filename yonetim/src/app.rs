@@ -57,6 +57,7 @@ pub struct App {
     setup: win_setup::SetupWin,
     drive: win_drive::DriveWin,
     media: crate::media::MediaWin,
+    update: crate::update::UpdateWin,
     control: win_control::ControlWin,
     transfer: win_transfer::TransferWin,
     about: bool,
@@ -89,6 +90,7 @@ impl App {
             setup: Default::default(),
             drive: Default::default(),
             media: Default::default(),
+            update: Default::default(),
             control: Default::default(),
             transfer: Default::default(),
             about: false,
@@ -185,6 +187,7 @@ impl App {
                 }
                 ui.separator();
                 ui.label(format!("{online}/{total} çevrimiçi"));
+                self.update.status_link(ui);
                 ui.separator();
                 if recv > 0 && ui.link(format!("📥 {recv} gelen dosya")).clicked() {
                     self.transfer.open = true;
@@ -506,9 +509,14 @@ impl App {
                     ui.label(path);
                     ui.end_row();
                 });
-                if ui.button("📥 Gelen dosyalar klasörünü aç").clicked() {
-                    open_path(&incoming_dir());
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("📥 Gelen dosyalar klasörünü aç").clicked() {
+                        open_path(&incoming_dir());
+                    }
+                    if ui.button("🔄 Güncellemeleri denetle").clicked() {
+                        self.update.open_win(ctx);
+                    }
+                });
             });
             self.about = open;
         }
@@ -620,6 +628,8 @@ impl eframe::App for App {
         self.setup.show(ctx);
         self.drive.show(ctx, &self.sh);
         self.media.show(ctx, &self.sh);
+        self.update.auto_check(ctx, &self.sh);
+        self.update.show(ctx, &self.sh);
         self.control.show(ctx, &self.sh, &self.selected);
         self.transfer.show(ctx, &self.sh, &self.selected);
         self.dialogs(ctx);

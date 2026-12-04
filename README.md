@@ -183,6 +183,21 @@ sudo apt install ./lab-yonetim_*.deb   # öğretmen
    Sunucu ve istemciler farklı alt ağlardaysa `--sunucu` gerekir.
 5. **Dosya gönderme kısayolu:** Masaüstüne hedefi `"C:\Program Files\LabKilit\lab-istemci.exe" gonder` olan bir kısayol koyun. Aynı kısayolu `shell:sendto` klasörüne koyarsanız öğrenciler dosyaya sağ tıklayıp **Gönder → Lab Kilit** ile gönderebilir.
 
+### Güncelleme (GitHub üzerinden)
+
+Yönetim paneli açılışta GitHub'daki son sürümü denetler. Yeni sürüm varsa alttaki durum çubuğunda **🆕 Yeni sürüm: v…** bağlantısı görünür. Elle denetlemek için **❓ Hakkında → 🔄 Güncellemeleri denetle** kullanılır. **⬇ İndir ve Kur** düğmesi bu bilgisayara uygun dosyayı indirir, yayındaki SHA-256 listesiyle doğrular ve kurar:
+
+| Panelin kurulu olduğu sistem | İndirilen dosya | Nasıl kurulur |
+|---|---|---|
+| Windows 64 / 32 bit | `LabKilit-Setup-<sürüm>-x64.exe` / `-x86.exe` | Yönetici onayıyla sessiz kurulum. Önceki bileşen seçimi ve istemci ayarları korunur. Panel kapanır, kurulum bitince yeniden açılır. |
+| Debian / Ubuntu (amd64, i386) | `lab-yonetim_<sürüm>-1_<mimari>.deb` | `pkexec apt-get install` (yönetici parolası sorulur). Panel yeniden açılır. |
+| Pardus 23 / Debian 12 | `lab-yonetim_<sürüm>-1pardus23_amd64.deb` | Aynı şekilde. Pardus sürümü her zaman Pardus paketlerini indirir. |
+
+- Aynı bilgisayarda öğrenci istemcisi de kuruluysa (tam kurulum) o da birlikte güncellenir. Linux'ta çalışan istemci, oturum yeniden açılınca yeni sürüme geçer.
+- Taşınabilir zip ile çalıştırılan panel kendini kurmaz; sürüm sayfasını açar.
+- Açılıştaki denetim güncelleme penceresindeki kutuyla kapatılabilir.
+- **Öğrenci bilgisayarları bu yolla güncellenmez.** Onları yeni kurulum programıyla (sessiz kurulum komutları yukarıda) veya **📦 Kurulum** paketiyle güncelleyin.
+
 ### Konsol modu (grafik arayüz olmadan)
 ```bash
 lab-yonetim --konsol

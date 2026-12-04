@@ -7,6 +7,7 @@ mod drive;
 mod media;
 mod net;
 mod state;
+mod update;
 mod widgets;
 mod win_announce;
 mod win_control;

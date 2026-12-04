@@ -74,6 +74,7 @@ jobs:
             export LABKILIT_REQUIRE_FFMPEG=1
             cargo test --workspace
             cargo install cargo-deb --locked
+            export LABKILIT_VARIANT=pardus23
             cargo build --release --workspace
             cargo deb -p lab-istemci --no-build --deb-revision 1pardus23
             cargo deb -p lab-yonetim --no-build --deb-revision 1pardus23

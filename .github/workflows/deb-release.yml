@@ -272,6 +272,8 @@ jobs:
             . "$HOME/.cargo/env"
             rustc -vV
             cargo install cargo-deb --locked
+            # Panel güncellemesi Pardus 23 paketlerini seçsin (update.rs: LABKILIT_VARIANT).
+            export LABKILIT_VARIANT=pardus23
             cargo build --release --workspace
             cargo deb -p lab-istemci --no-build --deb-revision 1pardus23
             cargo deb -p lab-yonetim --no-build --deb-revision 1pardus23
