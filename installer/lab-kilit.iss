@@ -73,6 +73,13 @@ Source: "{#BinDir}\lab-yonetim.exe"; DestDir: "{app}"; Components: yonetim; Flag
 Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}"; Components: istemci; Flags: ignoreversion
 ; Yönetim panelindeki "Kurulum" penceresinin öğrenci paketi oluşturabilmesi için istemcinin bir kopyası
 Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}\dagitim"; Components: yonetim and not istemci; Flags: ignoreversion
+; Kilit ekranında video oynatmak için ffmpeg (derleme klasöründe varsa eklenir; CI x64 için indirir).
+#define FfmpegExe AddBackslash(SourcePath) + BinDir + "\ffmpeg.exe"
+#if FileExists(FfmpegExe)
+Source: "{#BinDir}\ffmpeg.exe"; DestDir: "{app}"; Components: istemci; Flags: ignoreversion
+Source: "{#BinDir}\ffmpeg.exe"; DestDir: "{app}\dagitim"; Components: yonetim and not istemci; Flags: ignoreversion
+Source: "{#BinDir}\ffmpeg-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "..\README.md"; DestDir: "{app}"; DestName: "BENIOKU.md"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 

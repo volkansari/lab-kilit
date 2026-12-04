@@ -11,6 +11,7 @@ use lab_common::models::KeyKind;
 use lab_common::util::{countdown, lesson_status, now_min, now_secs, tr_date};
 
 use crate::ipc::{LockIn, LockOut, LockScreenData};
+use crate::media_player::Player;
 
 #[derive(Default)]
 struct Incoming {
@@ -32,7 +33,16 @@ struct LockApp {
     last_focus: Instant,
     ann_index: usize,
     ann_switch: Instant,
+    /// Kilit ekranı medyası (resim / video gösterisi)
+    player: Player,
+    /// Şu an medya gösteriliyor
+    media_mode: bool,
+    /// Kilit kartının açık kalacağı an (son tuş / tıklamadan sonra)
+    card_until: Option<Instant>,
 }
+
+/// Kilit kartı bu kadar işlem yapılmazsa medya gösterisine dönülür.
+const CARD_IDLE: Duration = Duration::from_secs(30);
 
 pub fn run() {
     #[cfg(windows)]
@@ -83,6 +93,9 @@ pub fn run() {
                 last_focus: Instant::now(),
                 ann_index: 0,
                 ann_switch: Instant::now(),
+                player: Player::default(),
+                media_mode: false,
+                card_until: None,
             }))
         }),
     );
@@ -117,6 +130,36 @@ impl LockApp {
         self.code_pending = Some(Instant::now());
         self.error = None;
         self.code.clear();
+    }
+
+    /// Medyayı tam ekran çizer; altta okul adı, saat ve kilidin nasıl açılacağı yazar.
+    fn paint_media(&mut self, ctx: &egui::Context, d: &LockScreenData) {
+        egui::CentralPanel::default().frame(egui::Frame::default().fill(Color32::BLACK)).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let painter = ui.painter();
+            let next = self.player.paint(ctx, painter, rect);
+            ctx.request_repaint_after(next);
+
+            let bar = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 46.0), rect.max);
+            painter.rect_filled(bar, 0.0, Color32::from_black_alpha(170));
+            let name = if d.school.name.is_empty() { "Lab Kilit" } else { d.school.name.as_str() };
+            painter.text(
+                bar.left_center() + vec2(18.0, 0.0),
+                Align2::LEFT_CENTER,
+                format!("🔒  {name}   •   {}", Local::now().format("%H:%M")),
+                FontId::proportional(18.0),
+                Color32::WHITE,
+            );
+            let dot = if d.connected { Color32::from_rgb(80, 210, 120) } else { Color32::from_rgb(240, 90, 90) };
+            painter.circle_filled(bar.right_center() + vec2(-14.0, 0.0), 5.0, dot);
+            painter.text(
+                bar.right_center() + vec2(-28.0, 0.0),
+                Align2::RIGHT_CENTER,
+                "Kilidi açmak için bir tuşa basın veya ekrana dokunun",
+                FontId::proportional(16.0),
+                Color32::from_rgb(220, 230, 245),
+            );
+        });
     }
 }
 
@@ -164,6 +207,54 @@ impl eframe::App for LockApp {
         if self.cooldown_until.is_some_and(|t| Instant::now() >= t) {
             self.cooldown_until = None;
             self.error = None;
+        }
+
+        // Tam ekran medya gösterisi. Tuşa basılınca / tıklanınca kilit kartı açılır;
+        // CARD_IDLE boyunca işlem yapılmazsa gösteri kaldığı yerden sürer.
+        self.player.set_items(if d.settings.show_media { d.media.clone() } else { Vec::new() });
+        let (input, digits) = ctx.input(|i| {
+            let mut any = false;
+            let mut digits = String::new();
+            for e in &i.events {
+                match e {
+                    egui::Event::Text(t) => {
+                        any = true;
+                        digits.extend(t.chars().filter(|c| c.is_ascii_digit()));
+                    }
+                    egui::Event::Key { pressed: true, .. }
+                    | egui::Event::PointerButton { pressed: true, .. }
+                    | egui::Event::Touch { .. } => any = true,
+                    _ => {}
+                }
+            }
+            (any, digits)
+        });
+        if input {
+            self.card_until = Some(Instant::now() + CARD_IDLE);
+        }
+        let card_active = self.card_until.is_some_and(|t| Instant::now() < t);
+        let media_mode = self.player.has_content()
+            && !card_active
+            && admin.is_none()
+            && self.unlocked_at.is_none()
+            && self.code_pending.is_none()
+            && self.cooldown_until.is_none();
+        if media_mode {
+            if !self.media_mode {
+                // Karttan gösteriye dönüş: yarım kalan kod silinir.
+                self.media_mode = true;
+                self.card_until = None;
+                self.code.clear();
+                self.error = None;
+            }
+            self.paint_media(ctx, &d);
+            return;
+        }
+        if self.media_mode {
+            // Gösteriden karta geçiş: video durur, basılan rakam kod alanına yazılır.
+            self.media_mode = false;
+            self.player.stop();
+            self.code.push_str(&digits);
         }
 
         let s = &d.settings;

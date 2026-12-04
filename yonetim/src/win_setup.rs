@@ -252,6 +252,10 @@ pub fn build_package(dir: &Path, client_exe: &Path, k: &KurulumAyarlari) -> io::
     fs::copy(client_exe, dir.join(exe_name))?;
     save_json(&dir.join(KURULUM_FILE), k)?;
     if windows {
+        // Kilit ekranında video için: istemcinin yanında ffmpeg.exe varsa pakete eklenir.
+        if let Some(ff) = client_exe.parent().map(|d| d.join("ffmpeg.exe")).filter(|p| p.is_file()) {
+            fs::copy(ff, dir.join("ffmpeg.exe"))?;
+        }
         fs::write(dir.join("kur.bat"), windows_install_script())?;
         fs::write(dir.join("kaldir.bat"), windows_uninstall_script())?;
     } else {
@@ -317,6 +321,11 @@ mod tests {
         let k = KurulumAyarlari { server: "10.0.0.5".into(), group: "10-A".into() };
         let out = build_package(&base.join("paket"), &exe, &k).unwrap();
         assert_eq!(fs::read(out.join("lab-istemci.exe")).unwrap(), b"MZ-test");
+        assert!(!out.join("ffmpeg.exe").exists());
+        // İstemcinin yanında ffmpeg.exe varsa pakete eklenir (kilit ekranı videoları için).
+        fs::write(base.join("ffmpeg.exe"), b"MZ-ffmpeg").unwrap();
+        let out = build_package(&base.join("paket2"), &exe, &k).unwrap();
+        assert_eq!(fs::read(out.join("ffmpeg.exe")).unwrap(), b"MZ-ffmpeg");
         assert!(out.join("kur.bat").is_file());
         assert!(out.join("kaldir.bat").is_file());
         let back: KurulumAyarlari = lab_common::util::load_json(&out.join(KURULUM_FILE)).unwrap();

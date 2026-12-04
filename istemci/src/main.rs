@@ -14,6 +14,8 @@ mod drive_sync;
 mod ipc;
 mod lesson_timer;
 mod lock_ui;
+mod media_player;
+mod media_sync;
 mod platform;
 mod popup;
 mod transfer_ui;

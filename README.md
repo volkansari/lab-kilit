@@ -17,6 +17,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Okul Bilgileri:** Okul adı, il, ilçe, adres, telefon, faks. **Ders Saatleri** sekmesinde ders programı (otomatik oluşturucu: ilk ders, ders süresi, teneffüs, öğle arası).
 - **Duyurular:** Başlık, başlangıç tarihi ve saati, bitiş tarihi, sınıf seçimi, kısa açıklama ve metin. Duyurular kilit ekranında dönüşümlü gösterilir.
 - **Bildirimler:** Kilidi açık bilgisayarlarda açılan pencere. Boyut (800x600 / 1024x768 / tam ekran) seçilebilir. "Öğretmen onaylasın" seçeneğiyle onaylayanlar panelde listelenir.
+- **Medya:** Kilit ekranında tam ekran **resim ve video gösterisi** (dijital pano). PNG, JPG, hareketli GIF, BMP, WEBP ve MP4, WEBM, MKV, AVI, MOV, WMV, MPG desteklenir. Her öğe için sınıf seçilebilir, resimlerin ekranda kalma süresi ayarlanır, sıra değiştirilebilir. Bkz. [Kilit ekranında resim ve video](#kilit-ekranında-resim-ve-video).
 - **Ayarlar:**
   - *Genel:* X dakika anahtar kullanılmazsa kapanma, günde 3 otomatik kapanma saati, açılışta kilitli başlama, ders bitiminde (teneffüste) otomatik kilitleme, USB çıkarılınca kilitleme, kilitliyken Görev Yöneticisini engelleme, öğrenciler arası dosya gönderimine izin.
   - *Kilit Ekranı:* Mesaj, arka plan rengi, saat, ders durumu ve duyuru gösterimi (önizlemeli).
@@ -32,6 +33,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 
 **İstemci**
 - Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- Öğretmen medya eklediyse kilit ekranı **tam ekran resim / video gösterisine** döner. Bir tuşa basılınca veya ekrana dokunulunca kod kartı açılır; 30 saniye işlem yapılmazsa gösteri sürer.
 - **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
 - **Ders sayacı:** Kilit açıkken ekranın sağ üst köşesinde dersin bitimine (teneffüste sonraki derse) kalan süreyi gösteren küçük, her zaman üstte, sürüklenebilir bir pencere. Son 5 dakikada turuncuya döner.
 - Kilit, öğretmenin telefonundaki **Lab Kilit Mobil** uygulamasının ürettiği **5 haneli kodla**, **USB anahtar** takılarak veya yönetim panelinden açılır. Şifreyle giriş yoktur. 5 hatalı denemeden sonra 30 saniye bekletilir; yönetim bilgisayarı da bir bilgisayardan dakikada en fazla 5 hatalı kod kabul eder.
@@ -217,6 +219,25 @@ flutter test
 flutter build apk --release
 flutter build ios --release
 ```
+
+## Kilit ekranında resim ve video
+
+Öğrenci bilgisayarları kilitliyken kilit ekranı, okulun tanıtım videosu veya duyuru afişleri gibi içerikleri tam ekran ve sırayla gösterebilir.
+
+1. Yönetim panelinde **🖼 Medya** düğmesine basın.
+2. **➕ Resim / Video Ekle…** ile dosyaları seçin. İsterseniz önce sınıf seçin; seçmezseniz tüm sınıflarda gösterilir. Resimlerin ekranda kalma süresini (5 sn – 2 dk) seçin.
+3. Dosyalar öğrenci bilgisayarlarına arka planda iner ve hazır olanlar hemen gösterilmeye başlar. Listedeki ▲ ▼ düğmeleriyle sıra değiştirilir. "Göster" kutusu bir öğeyi silmeden geçici olarak kapatır.
+
+Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için bir tuşa basın" yazar. Öğrenci bir tuşa basınca veya ekrana dokununca mobil kod kartı açılır. Basılan rakam kod alanına yazılır. 30 saniye işlem yapılmazsa gösteri kaldığı yerden sürer. Gösterinin tamamı penceredeki "Kilit ekranında tam ekran resim / video göster" kutusuyla kapatılabilir.
+
+- **Resimler:** PNG, JPG, hareketli GIF, BMP, WEBP. Ekrana oranı korunarak sığdırılır.
+- **Videolar:** MP4, WEBM, MKV, AVI, MOV, WMV, MPG. Ses olmadan ve sonuna kadar oynatılır. Zayıf bilgisayarlarda akıcı kalması için en fazla 1280 piksel genişlikte, saniyede 25 karede çözülür.
+- **ffmpeg:** Videolar için öğrenci bilgisayarında [ffmpeg](https://ffmpeg.org) gerekir.
+  - 64 bit Windows kurulumu (`LabKilit-Setup-…-x64.exe`) ve `lab-kilit-windows-x64.zip` ffmpeg'i (LGPL) içinde getirir. Paneldeki **📦 Kurulum** paketine de eklenir.
+  - Debian, Ubuntu ve Pardus'ta `lab-istemci` paketi ffmpeg'i önerilen paket olarak kurar. İnternet yoksa sonradan `sudo apt install ffmpeg` ile kurulabilir.
+  - 32 bit Windows için ffmpeg dağıtılmaz. Video gerekiyorsa `ffmpeg.exe` dosyasını `lab-istemci.exe` ile aynı klasöre koyun.
+  - ffmpeg yoksa videolar atlanır, resimler yine gösterilir.
+- Dosyalar yönetim bilgisayarında veri klasörünün `medya` alt klasöründe saklanır. Öğrenci bilgisayarlarında `medya-onbellek` klasörüne iner. Sunucuya ulaşılamasa da inmiş dosyalar gösterilmeye devam eder. Listeden silinen dosyalar öğrenci bilgisayarlarından da silinir.
 
 ## Google Drive paylaşımı
 

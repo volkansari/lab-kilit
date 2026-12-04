@@ -38,6 +38,29 @@ jobs:
       - name: Build release binaries
         run: cargo build --release --workspace --target ${{ matrix.target }}
 
+      # Kilit ekranında video için ffmpeg (LGPL, BtbN/FFmpeg-Builds). Yalnızca 64 bit Windows
+      # yapısı yayımlandığından x86 kurulumuna eklenmez (videolar için ffmpeg.exe elle konur).
+      - name: Download ffmpeg (x64)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $names = gh release view latest -R BtbN/FFmpeg-Builds --json assets -q '.assets[].name'
+          $zip = $names | Where-Object { $_ -match '^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\.zip$' } |
+            Sort-Object { [version](($_ -replace '^ffmpeg-n([0-9.]+)-.*$', '$1') + '.0') } | Select-Object -Last 1
+          if (-not $zip) { throw "ffmpeg win64 LGPL arşivi bulunamadı" }
+          Write-Host "ffmpeg: $zip"
+          gh release download latest -R BtbN/FFmpeg-Builds -p $zip -p checksums.sha256 -D ffdl
+          $want = (Get-Content ffdl/checksums.sha256 | Where-Object { $_ -match [regex]::Escape($zip) }) -split '\s+' | Select-Object -First 1
+          $got = (Get-FileHash "ffdl/$zip" -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "ffmpeg sağlama toplamı uyuşmuyor: $want / $got" }
+          Expand-Archive "ffdl/$zip" -DestinationPath ffdl/x
+          $bin = "target/${{ matrix.target }}/release"
+          Copy-Item (Get-ChildItem ffdl/x -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName "$bin/ffmpeg.exe"
+          Copy-Item (Get-ChildItem ffdl/x -Recurse -Filter LICENSE.txt | Select-Object -First 1).FullName "$bin/ffmpeg-LICENSE.txt"
+          & "$bin/ffmpeg.exe" -hide_banner -version | Select-Object -First 1
+
       - name: Build Windows installer (Inno Setup)
         shell: pwsh
         env:
@@ -60,9 +83,14 @@ jobs:
           $bin = "target/${{ matrix.target }}/release"
           New-Item -ItemType Directory -Force dist, pkg | Out-Null
           Copy-Item "$bin/lab-istemci.exe", "$bin/lab-yonetim.exe" pkg/
-          Compress-Archive -Path pkg/lab-istemci.exe, pkg/lab-yonetim.exe -DestinationPath "dist/lab-kilit-windows-$arch.zip"
+          $files = @("pkg/lab-istemci.exe", "pkg/lab-yonetim.exe")
+          if (Test-Path "$bin/ffmpeg.exe") {
+            Copy-Item "$bin/ffmpeg.exe", "$bin/ffmpeg-LICENSE.txt" pkg/
+            $files += @("pkg/ffmpeg.exe", "pkg/ffmpeg-LICENSE.txt")
+          }
+          Compress-Archive -Path $files -DestinationPath "dist/lab-kilit-windows-$arch.zip"
           # x64 için ayrı .exe dosyaları da yayınlanır (önceki sürümlerle aynı adlar); x86 yalnızca zip ve kurulum.
-          if ($arch -eq "x64") { Copy-Item pkg/*.exe dist/ }
+          if ($arch -eq "x64") { Copy-Item pkg/lab-istemci.exe, pkg/lab-yonetim.exe dist/ }
           $sums = if ($arch -eq "x64") { "dist/WINDOWS-SHA256SUMS.txt" } else { "dist/WINDOWS-X86-SHA256SUMS.txt" }
           Get-ChildItem dist -File -Include *.exe, *.zip -Recurse | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content $sums
           Get-Content $sums
@@ -274,6 +302,7 @@ jobs:
             apt-get update
             RUN=$(ls /dist/LabKilit-Setup-*-pardus23-amd64.run)
             sh "$RUN" --tam --sunucu 10.0.0.5 --grup 10-A --sessiz
+            command -v ffmpeg || { echo "ffmpeg (Recommends) kurulmadı"; exit 1; }
             dpkg -s lab-istemci lab-yonetim | grep -E "^(Package|Status|Version|Architecture)"
             grep -q "\"server\": \"10.0.0.5\"" /etc/lab-kilit/kurulum.json
             grep -q "\"group\": \"10-A\"" /etc/lab-kilit/kurulum.json

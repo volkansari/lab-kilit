@@ -32,6 +32,8 @@ pub struct ServerData {
     pub lessons_initialized: bool,
     /// Google Drive ortak paylaşım ayarları
     pub drive: crate::drive::DriveConfig,
+    /// Kilit ekranı medyası (sırası gösterim sırasıdır)
+    pub media: Vec<MediaItem>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -223,6 +225,7 @@ impl Shared {
             group: group.to_string(),
             mobile_unlock: self.data.keys.iter().any(|k| matches!(k.kind, KeyKind::Mobile { .. })),
             drive: crate::drive::bundle_folders(&self.data.drive, group),
+            media: self.data.media.iter().filter(|m| m.enabled && m.targets(group)).cloned().collect(),
         }
     }
 

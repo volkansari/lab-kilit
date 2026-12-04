@@ -421,6 +421,10 @@ case "$ROLE" in
 esac
 if [ "$ROLE" != "ogretmen" ]; then
   say "Sunucu: ${SERVER:-ağda otomatik bulunur}   Grup: ${GROUP:--}"
+  if ! command -v ffmpeg >/dev/null 2>&1; then
+    say "Not: ffmpeg kurulu değil. Kilit ekranında video göstermek için: sudo apt install ffmpeg"
+    say "     (Resimler ffmpeg olmadan da gösterilir.)"
+  fi
 fi
 exit 0
 __LABKILIT_PAYLOAD__

@@ -13,6 +13,7 @@ eframe.workspace = true
 rfd.workspace = true
 sysinfo.workspace = true
 png.workspace = true
+image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 screenshots = "0.8"
@@ -35,6 +36,8 @@ maintainer = "Lab Kilit <volkansari40@gmail.com>"
 copyright = "2026, Lab Kilit"
 license-file = ["../LICENSE", "0"]
 depends = "$auto"
+# Kilit ekranında video oynatmak için (resimler ffmpeg olmadan da gösterilir).
+recommends = "ffmpeg"
 section = "admin"
 priority = "optional"
 extended-description = """

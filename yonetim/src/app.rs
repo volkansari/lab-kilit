@@ -56,6 +56,7 @@ pub struct App {
     settings: win_settings::SettingsWin,
     setup: win_setup::SetupWin,
     drive: win_drive::DriveWin,
+    media: crate::media::MediaWin,
     control: win_control::ControlWin,
     transfer: win_transfer::TransferWin,
     about: bool,
@@ -87,6 +88,7 @@ impl App {
             settings: Default::default(),
             setup: Default::default(),
             drive: Default::default(),
+            media: Default::default(),
             control: Default::default(),
             transfer: Default::default(),
             about: false,
@@ -120,6 +122,9 @@ impl App {
                     }
                     if tool_button(ui, "🔔", "Bildirimler", Color32::from_rgb(60, 110, 190)).clicked() {
                         self.notif.open_win();
+                    }
+                    if tool_button(ui, "🖼", "Medya", Color32::from_rgb(150, 70, 160)).clicked() {
+                        self.media.open_win();
                     }
                     ui.separator();
                     if tool_button(ui, "⚙", "Ayarlar", Color32::from_rgb(120, 125, 135)).clicked() {
@@ -614,6 +619,7 @@ impl eframe::App for App {
         self.settings.show(ctx, &self.sh);
         self.setup.show(ctx);
         self.drive.show(ctx, &self.sh);
+        self.media.show(ctx, &self.sh);
         self.control.show(ctx, &self.sh, &self.selected);
         self.transfer.show(ctx, &self.sh, &self.selected);
         self.dialogs(ctx);

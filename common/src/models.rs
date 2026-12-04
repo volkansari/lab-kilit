@@ -181,6 +181,8 @@ pub struct Settings {
     pub show_lesson_timer: bool,
     /// Çalışması engellenen programlar (ör. "steam.exe").
     pub blocked_processes: Vec<String>,
+    /// Kilit ekranında tam ekran resim / video gösterisi (medya listesi boş değilse).
+    pub show_media: bool,
 }
 
 impl Default for Settings {
@@ -207,6 +209,7 @@ impl Default for Settings {
             bell_at_lesson_start: false,
             show_lesson_timer: true,
             blocked_processes: Vec::new(),
+            show_media: true,
         }
     }
 }
@@ -258,6 +261,60 @@ pub struct ClientBundle {
     pub mobile_unlock: bool,
     /// Bu bilgisayarda eşitlenecek Google Drive klasörleri (dosyalar yönetimden çekilir).
     pub drive: Vec<DriveFolderSync>,
+    /// Kilit ekranında sırayla gösterilecek resim ve videolar (dosyalar yönetimden çekilir).
+    pub media: Vec<MediaItem>,
+}
+
+/// İstemcilerin medya dosyalarını çekerken kullandığı klasör adı (`transfer::fetch_file`).
+pub const MEDIA_FETCH_FOLDER: &str = "__medya__";
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum MediaKind {
+    #[default]
+    Image,
+    Video,
+}
+
+impl MediaKind {
+    /// Dosya uzantısından tür; desteklenmeyen uzantıda `None`.
+    pub fn of(name: &str) -> Option<MediaKind> {
+        let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+        match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => Some(MediaKind::Image),
+            "mp4" | "m4v" | "webm" | "mkv" | "avi" | "mov" | "mpg" | "mpeg" | "wmv" | "ogv" | "flv" => Some(MediaKind::Video),
+            _ => None,
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match self {
+            MediaKind::Image => "Resim",
+            MediaKind::Video => "Video",
+        }
+    }
+}
+
+/// Kilit ekranında gösterilen bir resim veya video.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MediaItem {
+    pub id: u64,
+    /// Diskteki benzersiz dosya adı (ör. "12-tanitim.mp4"); istemci bu adla çeker.
+    pub file: String,
+    /// Kullanıcının gördüğü ad (eklenen dosyanın özgün adı).
+    pub title: String,
+    pub kind: MediaKind,
+    pub size: u64,
+    /// Resmin ekranda kalma süresi (saniye). Videolar sonuna kadar oynatılır.
+    pub seconds: u32,
+    /// Boş ise tüm sınıflar/gruplar.
+    pub groups: Vec<String>,
+    pub enabled: bool,
+}
+
+impl MediaItem {
+    pub fn targets(&self, group: &str) -> bool {
+        targets(&self.groups, group)
+    }
 }
 
 /// İstemcide eşitlenen bir Drive klasörünün içeriği.
@@ -307,5 +364,32 @@ impl PowerAction {
             PowerAction::Restart => "Yeniden Başlat",
             PowerAction::Logoff => "Oturumu Kapat",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_kind_from_extension() {
+        assert_eq!(MediaKind::of("afis.PNG"), Some(MediaKind::Image));
+        assert_eq!(MediaKind::of("foto.jpeg"), Some(MediaKind::Image));
+        assert_eq!(MediaKind::of("anim.gif"), Some(MediaKind::Image));
+        assert_eq!(MediaKind::of("tanitim.mp4"), Some(MediaKind::Video));
+        assert_eq!(MediaKind::of("klip.WebM"), Some(MediaKind::Video));
+        assert_eq!(MediaKind::of("belge.pdf"), None);
+        assert_eq!(MediaKind::of("uzantisiz"), None);
+    }
+
+    #[test]
+    fn media_targets_and_old_bundles() {
+        let m = MediaItem { groups: vec!["10-A".into()], enabled: true, ..Default::default() };
+        assert!(m.targets("10-a"));
+        assert!(!m.targets("11-B"));
+        // Eski sürüm yönetimden gelen paket (medya alanı yok) sorunsuz okunur.
+        let b: ClientBundle = serde_json::from_str(r#"{"group":"10-A"}"#).unwrap();
+        assert!(b.media.is_empty());
+        assert!(b.settings.show_media);
     }
 }

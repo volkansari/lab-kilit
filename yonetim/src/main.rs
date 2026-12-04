@@ -4,6 +4,7 @@
 mod app;
 mod console;
 mod drive;
+mod media;
 mod net;
 mod state;
 mod widgets;

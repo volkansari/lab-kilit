@@ -71,6 +71,8 @@ pub fn windows_install_script() -> String {
         "  exit /b 1".to_string(),
         ")".to_string(),
         "if exist \"%~dp0kurulum.json\" copy /y \"%~dp0kurulum.json\" \"%HEDEF%\\kurulum.json\" >nul".to_string(),
+        // Kilit ekranında video oynatmak için (paket hazırlanırken varsa eklenir).
+        "if exist \"%~dp0ffmpeg.exe\" copy /y \"%~dp0ffmpeg.exe\" \"%HEDEF%\\ffmpeg.exe\" >nul".to_string(),
         "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1".to_string(),
         format!(
             "netsh advfirewall firewall add rule name=\"LabKilit Dosya\" dir=in action=allow protocol=TCP localport={port} >nul"

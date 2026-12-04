@@ -35,6 +35,21 @@ pub fn drive_dir() -> PathBuf {
     dir
 }
 
+/// Yönetim bilgisayarında kilit ekranı medyasının (resim/video) saklandığı klasör.
+pub fn media_source_dir() -> PathBuf {
+    let dir = data_dir().join("medya");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Öğrenci bilgisayarında yönetimden çekilen kilit ekranı medyasının önbelleği.
+/// Yönetimle aynı bilgisayarda (tam kurulum) karışmasın diye ayrı klasördür.
+pub fn media_cache_dir() -> PathBuf {
+    let dir = data_dir().join("medya-onbellek");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = fs::read_to_string(path).ok()?;
     // Windows araçlarının (ör. Inno Setup, Not Defteri) eklediği UTF-8 BOM'u atla.

@@ -17,6 +17,18 @@ pub struct LockScreenData {
     pub connected: bool,
     /// Mobil kodla açma kullanılabilir (sunucuda mobil anahtar var).
     pub mobile_unlock: bool,
+    /// Kilit ekranında sırayla tam ekran gösterilecek, önbelleğe inmiş resim ve videolar.
+    #[serde(default)]
+    pub media: Vec<LockMedia>,
+}
+
+/// Kilit ekranında gösterilecek, diskte hazır bir medya dosyası.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LockMedia {
+    pub path: std::path::PathBuf,
+    pub kind: MediaKind,
+    /// Resmin ekranda kalma süresi (saniye).
+    pub seconds: u32,
 }
 
 /// Ajan -> kilit ekranı (stdin üzerinden JSON satırları)

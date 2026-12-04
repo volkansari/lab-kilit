@@ -19,7 +19,7 @@ use lab_common::{discovery, CLIENT_FILE_PORT, LOCAL_CTRL_PORT, SERVER_PORT, VERS
 use sysinfo::System;
 
 use crate::config::ClientConfig;
-use crate::ipc::{CtrlReq, CtrlResp, LockIn, LockOut, LockScreenData, PopupData};
+use crate::ipc::{CtrlReq, CtrlResp, LockIn, LockMedia, LockOut, LockScreenData, PopupData};
 use crate::platform;
 
 pub struct Agent {
@@ -45,6 +45,8 @@ pub struct Agent {
     /// Drive eşitlemesi çalışıyor / bitince yeniden çalışmalı
     drive_running: bool,
     drive_again: bool,
+    media_running: bool,
+    media_again: bool,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -103,7 +105,18 @@ impl Agent {
 
     fn lock_screen_data(&self) -> LockScreenData {
         let b = self.cfg.bundle.clone().unwrap_or_default();
+        let media = if b.settings.show_media {
+            let dir = lab_common::util::media_cache_dir();
+            b.media
+                .iter()
+                .filter(|m| crate::media_sync::is_ready(&dir, m))
+                .map(|m| LockMedia { path: crate::media_sync::local_path(&dir, m), kind: m.kind, seconds: m.seconds })
+                .collect()
+        } else {
+            Vec::new()
+        };
         LockScreenData {
+            media,
             school: b.school,
             lessons: b.lessons,
             announcements: b.announcements,
@@ -344,6 +357,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         last_desktop_frame: None,
         drive_running: false,
         drive_again: false,
+        media_running: false,
+        media_again: false,
     }));
     if lock_on_start {
         let mut a = lock(&me);
@@ -406,6 +421,7 @@ pub fn run(server: Option<String>, group: Option<String>) {
         // Drive klasörlerini 10 dakikada bir yeniden denetle (silinen/bozulan dosyalar geri gelsin).
         if counter % 600 == 599 {
             start_drive_sync(&me);
+            start_media_sync(&me);
         }
         counter += 1;
         thread::sleep(Duration::from_secs(1));
@@ -567,6 +583,59 @@ fn session(me: &AgentRef, stream: TcpStream) -> std::io::Result<()> {
     }
 }
 
+/// Kilit ekranı medyasını arka planda indirir; biten dosyalar kilit ekranına hemen gönderilir.
+/// Çalışırken yeni paket gelirse bitince tekrar çalışır. Medya kapalıysa önbelleğe dokunulmaz
+/// (yeniden açılınca dosyalar tekrar indirilmesin).
+fn start_media_sync(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        if a.media_running {
+            a.media_again = true;
+            return;
+        }
+        let enabled = a.cfg.bundle.as_ref().is_some_and(|b| b.settings.show_media);
+        if a.server_ip.is_none() || !enabled {
+            return;
+        }
+        a.media_running = true;
+    }
+    let me = me.clone();
+    thread::spawn(move || {
+        let mut retries = 0;
+        loop {
+            let job = {
+                let a = lock(&me);
+                match (a.server_ip, a.cfg.bundle.as_ref()) {
+                    (Some(ip), Some(b)) if b.settings.show_media => Some((ip.to_string(), b.lab_secret.clone(), b.media.clone())),
+                    _ => None,
+                }
+            };
+            let Some((server, secret, items)) = job else { break };
+            let res = crate::media_sync::sync(&server, &secret, &items);
+            let mut a = lock(&me);
+            if res.downloaded > 0 || res.removed > 0 {
+                a.log(format!("🖼 Kilit ekranı medyası: {} indirildi, {} silindi", res.downloaded, res.removed));
+                a.push_lock_state();
+            }
+            if let Some(e) = res.errors.first() {
+                a.log(format!("🖼 Medya indirme hatası ({} dosya): {e}", res.errors.len()));
+            }
+            if a.media_again {
+                a.media_again = false;
+                continue;
+            }
+            if !res.errors.is_empty() && retries < 3 {
+                retries += 1;
+                drop(a);
+                thread::sleep(Duration::from_secs(30));
+                continue;
+            }
+            break;
+        }
+        lock(&me).media_running = false;
+    });
+}
+
 fn handle(me: &AgentRef, msg: ToClient) {
     let mut a = lock(me);
     match msg {
@@ -574,6 +643,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.apply_bundle(bundle);
             drop(a);
             start_drive_sync(me);
+            start_media_sync(me);
         }
         ToClient::Lock => a.set_locked(me, true, None),
         ToClient::Unlock => a.set_locked(me, false, Some("Yönetici".into())),
