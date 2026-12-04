@@ -384,13 +384,27 @@ jobs:
         working-directory: mobil
         run: flutter test
 
+      # Maven Central sık sık "429 Too Many Requests" döndürüyor: Gradle önbelleği + yeniden deneme.
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobil/pubspec.yaml') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Build APK
         working-directory: mobil
         env:
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          flutter build apk --release --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION" --build-number="${{ github.run_number }}"
+          for n in 1 2 3; do
+            flutter build apk --release --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION" --build-number="${{ github.run_number }}" && break
+            [ "$n" -lt 3 ] || exit 1
+            echo "APK derlenemedi (deneme $n), 60 sn sonra yeniden denenecek"; sleep 60
+          done
           mkdir -p ../dist
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/LabKilitMobil-$VERSION.apk"
           cd ../dist && sha256sum *.apk > ANDROID-SHA256SUMS.txt

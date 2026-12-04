@@ -140,12 +140,28 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # Gradle bağımlılıkları önbellekten gelsin: Maven Central sık sık "429 Too Many Requests" döndürüyor.
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobil/pubspec.yaml') }}
+          restore-keys: gradle-${{ runner.os }}-
       # Yayın derlemesindeki hatalar önceden yakalansın. Hata olursa logun sonu tek bir
       # hata notu (annotation) olarak yazılır: log dosyalarına erişilemeyen ağlardan da API ile okunabilir.
+      # Ağ kaynaklı (429) hatalarda bir dakika arayla 3 kez denenir.
       - name: Android build (APK)
         working-directory: mobil
         run: |
-          if ! flutter build apk --release --dart-define=APP_VERSION=0.0.0 > build.log 2>&1; then
+          ok=0
+          for n in 1 2 3; do
+            if flutter build apk --release --dart-define=APP_VERSION=0.0.0 > build.log 2>&1; then ok=1; break; fi
+            grep -q "429\|Could not GET\|Could not resolve" build.log || break
+            echo "Ağ hatası (deneme $n), 60 sn sonra yeniden denenecek"; sleep 60
+          done
+          if [ "$ok" -ne 1 ]; then
             msg=$(grep -v "^[[:space:]]*$" build.log | tail -70 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error title=APK derlenemedi::$msg"
             exit 1
