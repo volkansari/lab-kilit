@@ -255,9 +255,9 @@ lab-yonetim --konsol
 2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
 3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
 
-- Uygulama internet veya ağ bağlantısı kullanmaz; telefonun ve yönetim bilgisayarının **saati doğru** olmalıdır (±30 saniye tolerans vardır).
-- Kodu yönetim bilgisayarı doğrular. Anahtar öğrenci bilgisayarlarına gönderilmediği için öğrenciler kod üretemez.
-- Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin; kodları hemen geçersiz olur.
+- Uygulama internet veya ağ bağlantısı kullanmaz; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır).
+- Yönetim bilgisayarına bağlı bir öğrenci bilgisayarında kodu yönetim bilgisayarı doğrular. Bağlantı yokken kodu öğrenci bilgisayarındaki Lab Kilit servisi doğrular. Anahtarlar bu servise şifreli olarak gönderilir ve yalnızca servisin okuyabildiği bir klasörde saklanır. Öğrenci hesabı anahtarları okuyamadığı için öğrenciler kod üretemez (bkz. [Lab Kilit servisi](#lab-kilit-servisi-öğrenci-bilgisayarı)).
+- Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin. Kodları yönetim bilgisayarında ve bağlı öğrenci bilgisayarlarında hemen geçersiz olur. O sırada bağlı olmayan bir bilgisayar, silinen anahtarı yönetim bilgisayarına yeniden bağlandığında öğrenir.
 - Kod algoritması: HMAC-SHA256, 30 saniyelik adım, 5 hane (`common/src/totp.rs` ve `mobil/lib/totp.dart`; iki tarafın test vektörleri aynıdır).
 
 **Kurulum dosyaları:** Her sürümde `LabKilitMobil-<sürüm>.apk` (Android) ve `LabKilitMobil-<sürüm>-unsigned.ipa` (iPhone) yayımlanır.
