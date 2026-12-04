@@ -71,6 +71,10 @@ pub fn windows_install_script() -> String {
         "  exit /b 1".to_string(),
         ")".to_string(),
         "if exist \"%~dp0kurulum.json\" copy /y \"%~dp0kurulum.json\" \"%HEDEF%\\kurulum.json\" >nul".to_string(),
+        // Lab Kilit servisi (uzaktan güncelleme, çevrimdışı mobil kod): ayrı adlı kopyadan SYSTEM olarak çalışır.
+        "taskkill /f /im lab-kilit-servis.exe >nul 2>&1".to_string(),
+        "copy /y \"%~dp0lab-istemci.exe\" \"%HEDEF%\\lab-kilit-servis.exe\" >nul".to_string(),
+        "\"%HEDEF%\\lab-kilit-servis.exe\" servis-kur".to_string(),
         // Kilit ekranında video oynatmak için (paket hazırlanırken varsa eklenir).
         "if exist \"%~dp0ffmpeg.exe\" copy /y \"%~dp0ffmpeg.exe\" \"%HEDEF%\\ffmpeg.exe\" >nul".to_string(),
         "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1".to_string(),
@@ -99,6 +103,8 @@ pub fn windows_uninstall_script() -> String {
         "  exit /b 1",
         ")",
         "set \"HEDEF=%ProgramFiles%\\LabKilit\"",
+        "if exist \"%HEDEF%\\lab-kilit-servis.exe\" \"%HEDEF%\\lab-kilit-servis.exe\" servis-kaldir",
+        "taskkill /f /im lab-kilit-servis.exe >nul 2>&1",
         "taskkill /f /im lab-istemci.exe >nul 2>&1",
         "reg delete \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v LabKilit /f >nul 2>&1",
         "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v LabKilit /f >nul 2>&1",

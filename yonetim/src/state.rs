@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use chrono::Local;
 use lab_common::crypto::random_token;
 use lab_common::models::*;
-use lab_common::protocol::ToClient;
+use lab_common::protocol::{ClientInfo, MobileSecret, ToClient, PROTOCOL_V2};
 use lab_common::util::{data_dir, load_json, save_json};
 use lab_common::SERVER_FILE_PORT;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,11 @@ pub struct ServerData {
     pub media: Vec<MediaItem>,
     /// Panel açılışında GitHub'da yeni sürüm denetlenmesin
     pub skip_update_check: bool,
+    /// Bilgisayar kartlarında ekran önizlemesi gösterilmesin
+    pub hide_thumbs: bool,
+    /// İstemci kimliği -> Lab Kilit servisinin sabitlenmiş kimlik anahtarı (base64). Mobil kod
+    /// anahtarları yalnızca bu anahtara şifrelenir; anahtar değişirse yönetici onayı gerekir.
+    pub service_keys: HashMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -60,7 +65,36 @@ pub struct ClientConn {
     pub online: bool,
     pub tx: Option<Sender<ToClient>>,
     pub conn_no: u64,
+    pub ext: ClientExt,
 }
+
+/// 1.6+ istemcilerin bildirdiği ek bilgiler ve panelin istemciyle ilgili durumu.
+#[derive(Clone, Default)]
+pub struct ClientExt {
+    pub info: ClientInfo,
+    /// Gönderilen son ekran görüntüsü isteği (aralık, genişlik, kalite)
+    pub screen_sent: Option<(u32, u32, u8)>,
+    /// Uzaktan güncellemenin durumu
+    pub update: Option<UpdateState>,
+}
+
+#[derive(Clone, Debug)]
+pub struct UpdateState {
+    pub done: bool,
+    pub ok: bool,
+    pub message: String,
+}
+
+impl ClientConn {
+    /// İstemci yeni mesajları (ekran önizlemesi, uzaktan kontrol, güncelleme) anlıyor mu?
+    pub fn v2(&self) -> bool {
+        lab_common::release::at_least(&self.version, PROTOCOL_V2)
+    }
+}
+
+/// Önizleme kartları için ekran görüntüsü aralığı ve boyutu
+pub const THUMB_INTERVAL_MS: u32 = 3000;
+pub const THUMB_WIDTH: u32 = 400;
 
 #[derive(Clone)]
 pub enum TStatus {
@@ -78,11 +112,15 @@ pub struct TransferJob {
     pub status: TStatus,
 }
 
+/// Bir istemciden gelen son ekran görüntüsü (ağ iş parçacığında çözülmüş).
 #[derive(Clone, Default)]
-pub struct DesktopFrame {
+pub struct ScreenImage {
+    pub image: Option<Arc<eframe::egui::ColorImage>>,
+    /// Ekranın gerçek boyutu
     pub width: u32,
     pub height: u32,
-    pub png: Vec<u8>,
+    /// Her yeni görüntüde artar (doku yalnızca değişince yüklenir)
+    pub seq: u64,
     pub error: Option<String>,
 }
 
@@ -95,7 +133,10 @@ pub struct Shared {
     pub ctx: Option<eframe::egui::Context>,
     pub listen_error: Option<String>,
     pub echo_log: bool,
-    pub desktop_frames: HashMap<String, DesktopFrame>,
+    pub screens: HashMap<String, ScreenImage>,
+    pub screen_seq: u64,
+    /// Servis kimliği değişen istemciler: kimlik -> yeni anahtar (onay bekliyor)
+    pub key_conflicts: BTreeMap<String, String>,
     /// IP adresine göre son hatalı mobil kod denemeleri (kaba kuvvet sınırı).
     pub mobile_fails: HashMap<String, Vec<std::time::Instant>>,
     pub drive_status: crate::drive::DriveStatus,
@@ -139,6 +180,7 @@ impl Shared {
                         online: false,
                         tx: None,
                         conn_no: 0,
+                        ext: ClientExt::default(),
                     },
                 )
             })
@@ -152,7 +194,9 @@ impl Shared {
             ctx: None,
             listen_error: None,
             echo_log: false,
-            desktop_frames: HashMap::new(),
+            screens: HashMap::new(),
+            screen_seq: 0,
+            key_conflicts: BTreeMap::new(),
             mobile_fails: HashMap::new(),
             drive_status: Default::default(),
             path,
@@ -228,6 +272,55 @@ impl Shared {
             mobile_unlock: self.data.keys.iter().any(|k| matches!(k.kind, KeyKind::Mobile { .. })),
             drive: crate::drive::bundle_folders(&self.data.drive, group),
             media: self.data.media.iter().filter(|m| m.enabled && m.targets(group)).cloned().collect(),
+            panel_version: lab_common::VERSION.to_string(),
+            mobile_rev: self.mobile_rev(),
+        }
+    }
+
+    /// Mobil kod anahtarları (çevrimdışı doğrulama için istemcilerdeki servise şifreli gönderilir).
+    pub fn mobile_secrets(&self) -> Vec<MobileSecret> {
+        let mut v: Vec<MobileSecret> = self
+            .data
+            .keys
+            .iter()
+            .filter_map(|k| match &k.kind {
+                KeyKind::Mobile { secret } => Some(MobileSecret { id: k.id, teacher: k.teacher.clone(), secret: secret.clone() }),
+                _ => None,
+            })
+            .collect();
+        v.sort_by_key(|m| m.id);
+        v
+    }
+
+    /// Mobil anahtarların sürümü (özet); anahtar yoksa boş.
+    pub fn mobile_rev(&self) -> String {
+        let keys = self.mobile_secrets();
+        if keys.is_empty() {
+            return String::new();
+        }
+        let json = serde_json::to_vec(&keys).unwrap_or_default();
+        lab_common::crypto::sha256_hex(&json)[..16].to_string()
+    }
+
+    /// İstemcilerden istenen ekran görüntüsü akışını ayarlar: uzak masaüstü penceresindeki
+    /// bilgisayar hızlı ve büyük, diğerleri (önizleme açıksa) birkaç saniyede bir küçük görüntü gönderir.
+    pub fn sync_screens(&mut self, full: Option<(&str, u8)>, thumbs: bool) {
+        for c in self.clients.values_mut() {
+            if !c.online || !c.v2() {
+                continue;
+            }
+            let want = match full {
+                Some((id, fps)) if id == c.id => (1000 / fps.clamp(1, 15) as u32, 1920, 70),
+                _ if thumbs => (THUMB_INTERVAL_MS, THUMB_WIDTH, 55),
+                _ => (0, 0, 0),
+            };
+            if c.ext.screen_sent != Some(want) {
+                if let Some(tx) = &c.tx {
+                    if tx.send(ToClient::Screen { interval_ms: want.0, max_width: want.1, quality: want.2 }).is_ok() {
+                        c.ext.screen_sent = Some(want);
+                    }
+                }
+            }
         }
     }
 

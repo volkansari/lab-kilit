@@ -11,6 +11,7 @@
 mod agent;
 mod config;
 mod drive_sync;
+mod input;
 mod ipc;
 mod lesson_timer;
 mod lock_ui;
@@ -18,6 +19,7 @@ mod media_player;
 mod media_sync;
 mod platform;
 mod popup;
+mod servis;
 mod transfer_ui;
 
 const HELP: &str = "Lab Kilit İstemci
@@ -28,7 +30,8 @@ Kullanım:
   lab-istemci --grup <ad>             bu bilgisayarın sınıfı/grubu
   lab-istemci gonder [dosyalar...]    dosya gönderme penceresini açar
   lab-istemci kur                     oturum açılışında otomatik başlat
-  lab-istemci kaldir                  otomatik başlatmayı kaldır";
+  lab-istemci kaldir                  otomatik başlatmayı kaldır
+  lab-istemci servis                  Lab Kilit servisi (yönetici yetkisiyle; kurulum ayarlar)";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,6 +42,9 @@ fn main() {
         Some("gonder") | Some("send") => transfer_ui::run(args.iter().skip(1).map(std::path::PathBuf::from).collect()),
         Some("kur") | Some("install") => platform::install_autostart(),
         Some("kaldir") | Some("uninstall") => platform::uninstall_autostart(),
+        Some("servis") => servis::run(),
+        Some("servis-kur") => servis::install_task(),
+        Some("servis-kaldir") => servis::uninstall_task(),
         Some("-h") | Some("--help") | Some("yardim") => println!("{HELP}"),
         _ => {
             let mut server = None;

@@ -71,6 +71,9 @@ Name: "masaustu"; Description: "Masaüstüne yönetim paneli kısayolu koy"; Gro
 [Files]
 Source: "{#BinDir}\lab-yonetim.exe"; DestDir: "{app}"; Components: yonetim; Flags: ignoreversion
 Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}"; Components: istemci; Flags: ignoreversion
+; Lab Kilit servisi (uzaktan güncelleme, çevrimdışı mobil kod): SYSTEM olarak ayrı adlı kopyadan çalışır,
+; böylece güncelleme sırasında lab-istemci.exe kilitli kalmaz.
+Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}"; DestName: "lab-kilit-servis.exe"; Components: istemci; Flags: ignoreversion
 ; Yönetim panelindeki "Kurulum" penceresinin öğrenci paketi oluşturabilmesi için istemcinin bir kopyası
 Source: "{#BinDir}\lab-istemci.exe"; DestDir: "{app}\dagitim"; Components: yonetim and not istemci; Flags: ignoreversion
 ; Kilit ekranında video oynatmak için ffmpeg (derleme klasöründe varsa eklenir; CI x64 için indirir).
@@ -102,6 +105,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""L
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit UDP"" dir=in action=allow protocol=UDP localport=7879"; Flags: runhidden; Components: yonetim; Tasks: guvenlikduvari
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit Dosya"""; Flags: runhidden; Components: istemci; Tasks: guvenlikduvari
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""LabKilit Dosya"" dir=in action=allow protocol=TCP localport=7880"; Flags: runhidden; Components: istemci; Tasks: guvenlikduvari
+; Lab Kilit servisini zamanlanmış görev olarak kaydet ve başlat (açılışta, SYSTEM)
+Filename: "{app}\lab-kilit-servis.exe"; Parameters: "servis-kur"; Flags: runhidden; Components: istemci; StatusMsg: "Lab Kilit servisi kuruluyor..."
 ; Kurulum bitince
 Filename: "{app}\lab-yonetim.exe"; Description: "Lab Kilit Yönetim panelini başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser; Components: yonetim
 ; Panelden yapılan güncellemede (/PANELIBASLAT=1) kurulum bitince panel yeniden açılır.
@@ -109,6 +114,8 @@ Filename: "{app}\lab-yonetim.exe"; Flags: nowait runasoriginaluser; Components: 
 Filename: "{app}\lab-istemci.exe"; Description: "Lab Kilit istemcisini şimdi başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser unchecked; Components: istemci
 
 [UninstallRun]
+Filename: "{app}\lab-kilit-servis.exe"; Parameters: "servis-kaldir"; Flags: runhidden skipifdoesntexist; RunOnceId: "Servis"
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-kilit-servis.exe"; Flags: runhidden; RunOnceId: "KillServis"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-istemci.exe"; Flags: runhidden; RunOnceId: "KillIstemci"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-yonetim.exe"; Flags: runhidden; RunOnceId: "KillYonetim"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LabKilit TCP"""; Flags: runhidden; RunOnceId: "FwTcp"
@@ -160,6 +167,8 @@ var
 begin
   { Güncelleme sırasında çalışan programlar dosyaları kilitlemesin. }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im lab-istemci.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { Servis, uzaktan güncellemede bu kurulumu başlatan süreçtir; kurulum ondan bağımsız sürer. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im lab-kilit-servis.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im lab-yonetim.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;

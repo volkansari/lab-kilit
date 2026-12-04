@@ -388,7 +388,8 @@ impl eframe::App for LockApp {
                                 }
                                 if !d.connected {
                                     ui.label(
-                                        RichText::new("Sunucu bağlantısı yok: mobil kod şu an doğrulanamaz.")
+                                        // Bağlantı yokken kod alanı yalnızca servis anahtarları sakladığında görünür.
+                                        RichText::new("Yönetim bağlantısı yok: kod bu bilgisayarda doğrulanır.")
                                             .size(12.0)
                                             .color(Color32::from_rgb(190, 110, 20)),
                                     );

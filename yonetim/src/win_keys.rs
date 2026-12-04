@@ -11,6 +11,48 @@ use lab_common::USB_KEY_FILE;
 use crate::state::{lock, SharedRef};
 use crate::widgets::{dialog, status_line, tab_bar};
 
+/// Lab Kilit servisinin kimliği değişen bilgisayarlar: mobil kod anahtarları, yönetici onaylayana
+/// kadar bunlara gönderilmez (bilgisayar yeniden kurulduysa kimliğin değişmesi normaldir).
+fn key_conflicts(ui: &mut egui::Ui, sh: &SharedRef) {
+    let list: Vec<(String, String)> = {
+        let s = lock(sh);
+        s.key_conflicts
+            .keys()
+            .map(|id| (id.clone(), s.clients.get(id).map(|c| c.hostname.clone()).unwrap_or_else(|| id.clone())))
+            .collect()
+    };
+    if list.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.colored_label(Color32::from_rgb(190, 110, 0), RichText::new("⚠ Çevrimdışı mobil kod: kimliği değişen bilgisayarlar").strong());
+    ui.weak(
+        "Bu bilgisayarların Lab Kilit servisi farklı bir kimlikle bağlandı; mobil kod anahtarları gönderilmedi. \
+         Bilgisayar yeniden kurulduysa onaylayın. Beklemediğiniz bir değişiklikse onaylamayın.",
+    );
+    for (id, name) in list {
+        ui.horizontal(|ui| {
+            ui.label(&name);
+            if ui.button("Onayla").clicked() {
+                let mut s = lock(sh);
+                if let Some(key) = s.key_conflicts.remove(&id) {
+                    s.data.service_keys.insert(id.clone(), key);
+                    s.save();
+                    s.log(format!("🔑 {name}: yeni servis kimliği onaylandı"));
+                    // İstemci bir sonraki pakette anahtarları yeniden ister.
+                    if let Some(c) = s.clients.get(&id) {
+                        let bundle = s.bundle_for(&c.group);
+                        s.send_to(std::iter::once(&id), lab_common::protocol::ToClient::Bundle(bundle));
+                    }
+                }
+            }
+            if ui.button("Yoksay").clicked() {
+                lock(sh).key_conflicts.remove(&id);
+            }
+        });
+    }
+}
+
 struct DiskRow {
     mount: PathBuf,
     name: String,
@@ -73,6 +115,7 @@ impl KeysWin {
                 1 => self.usb_tab(ui, sh),
                 _ => self.list_tab(ui, sh),
             }
+            key_conflicts(ui, sh);
         });
         self.open = open && self.open;
     }

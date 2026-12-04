@@ -10,6 +10,7 @@ mod state;
 mod update;
 mod widgets;
 mod win_announce;
+mod win_clientupdate;
 mod win_control;
 mod win_desktop;
 mod win_drive;

@@ -21,6 +21,10 @@ struct CardInfo {
     online: bool,
     locked: bool,
     unlocked_by: Option<String>,
+    /// 1.6+ istemci (ekran önizlemesi ve uzaktan kontrol)
+    v2: bool,
+    thumb: Option<egui::TextureHandle>,
+    screen_error: bool,
 }
 
 enum Action {
@@ -32,6 +36,7 @@ enum Action {
     SendFile(Vec<String>),
     Power(PowerAction, Vec<String>),
     Remove(String),
+    Desktop(String),
 }
 
 struct GroupDlg {
@@ -58,6 +63,9 @@ pub struct App {
     drive: win_drive::DriveWin,
     media: crate::media::MediaWin,
     update: crate::update::UpdateWin,
+    client_update: crate::win_clientupdate::ClientUpdateWin,
+    desktop: crate::win_desktop::DesktopWin,
+    textures: crate::win_desktop::ScreenTextures,
     control: win_control::ControlWin,
     transfer: win_transfer::TransferWin,
     about: bool,
@@ -91,6 +99,9 @@ impl App {
             drive: Default::default(),
             media: Default::default(),
             update: Default::default(),
+            client_update: Default::default(),
+            desktop: Default::default(),
+            textures: Default::default(),
             control: Default::default(),
             transfer: Default::default(),
             about: false,
@@ -134,6 +145,9 @@ impl App {
                     }
                     if tool_button(ui, "📦", "Kurulum", Color32::from_rgb(150, 100, 40)).clicked() {
                         self.setup.open_win(&self.sh);
+                    }
+                    if tool_button(ui, "⬆", "Güncelle", Color32::from_rgb(40, 130, 90)).clicked() {
+                        self.client_update.open = true;
                     }
                     ui.separator();
                     if tool_button(ui, "🔒", "Hepsini Kilitle", Color32::from_rgb(200, 55, 55)).clicked() {
@@ -223,12 +237,28 @@ impl App {
                     online: c.online,
                     locked: c.locked,
                     unlocked_by: c.unlocked_by.clone(),
+                    v2: c.v2(),
+                    thumb: None,
+                    screen_error: false,
                 })
                 .collect()
         };
+        let mut cards = cards;
+        // Ekran önizlemeleri
+        let show_thumbs = !lock(&self.sh).data.hide_thumbs;
+        if show_thumbs {
+            let shots = lock(&self.sh).screens.clone();
+            for c in cards.iter_mut().filter(|c| c.online) {
+                if let Some(shot) = shots.get(&c.id) {
+                    c.screen_error = shot.error.is_some();
+                    c.thumb = self.textures.get(ctx, &c.id, shot);
+                }
+            }
+        }
         // Artık listede olmayan seçimleri temizle
         let ids: BTreeSet<String> = lock(&self.sh).clients.keys().cloned().collect();
         self.selected.retain(|id| ids.contains(id));
+        self.textures.retain(&ids);
 
         let mut actions: Vec<Action> = Vec::new();
         let sel: Vec<String> = self.selected.iter().cloned().collect();
@@ -274,7 +304,14 @@ impl App {
                         }
                     });
                     if !has {
-                        ui.weak("(işlem için bilgisayar kartlarına tıklayarak seçin)");
+                        ui.weak("(işlem için bilgisayar kartlarına tıklayarak seçin; çift tıklama: uzak masaüstü)");
+                    }
+                    ui.separator();
+                    let mut thumbs = show_thumbs;
+                    if ui.checkbox(&mut thumbs, "🖼 Ekran önizlemesi").on_hover_text("Bilgisayar kartlarında ekranlar birkaç saniyede bir yenilenir").changed() {
+                        let mut s = lock(&self.sh);
+                        s.data.hide_thumbs = !thumbs;
+                        s.save();
                     }
                 });
                 ui.add_space(8.0);
@@ -298,8 +335,12 @@ impl App {
                         ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
                         for c in &cards {
                             let selected = self.selected.contains(&c.id);
-                            let resp = client_card(ui, c, selected);
-                            if resp.clicked() {
+                            let resp = client_card(ui, c, selected, show_thumbs);
+                            if resp.double_clicked() {
+                                if c.online {
+                                    actions.push(Action::Desktop(c.id.clone()));
+                                }
+                            } else if resp.clicked() {
                                 actions.push(Action::Toggle(c.id.clone()));
                             }
                             let targets = if selected && !sel.is_empty() { sel.clone() } else { vec![c.id.clone()] };
@@ -310,6 +351,10 @@ impl App {
                                     c.hostname.clone()
                                 }).strong());
                                 ui.separator();
+                                if targets.len() == 1 && c.online && ui.button("🖥 Uzak Masaüstü").clicked() {
+                                    actions.push(Action::Desktop(c.id.clone()));
+                                    ui.close_menu();
+                                }
                                 if ui.button("🔒 Kilitle").clicked() {
                                     actions.push(Action::Lock(targets.clone()));
                                     ui.close_menu();
@@ -383,11 +428,15 @@ impl App {
                 self.transfer.open = true;
             }
             Action::Power(p, ids) => self.confirm = Some((p, ids)),
+            Action::Desktop(id) => self.desktop.open_for(&self.sh, id),
             Action::Remove(id) => {
                 let mut s = lock(&self.sh);
                 s.clients.remove(&id);
                 s.data.known.remove(&id);
                 s.data.client_groups.remove(&id);
+                s.data.service_keys.remove(&id);
+                s.key_conflicts.remove(&id);
+                s.screens.remove(&id);
                 s.save();
                 self.selected.remove(&id);
             }
@@ -539,8 +588,11 @@ impl App {
     }
 }
 
-fn client_card(ui: &mut egui::Ui, c: &CardInfo, selected: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(170.0, 132.0), Sense::click());
+fn client_card(ui: &mut egui::Ui, c: &CardInfo, selected: bool, thumbs: bool) -> egui::Response {
+    let size = if thumbs { vec2(232.0, 212.0) } else { vec2(170.0, 132.0) };
+    // Önizlemede alt yazılar ekran görüntüsünün altına kayar.
+    let shift = if thumbs { 94.0 } else { 0.0 };
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let (accent, status) = if !c.online {
@@ -591,18 +643,53 @@ fn client_card(ui: &mut egui::Ui, c: &CardInfo, selected: bool) -> egui::Respons
                 accent,
             );
         }
-        p.text(rect.center_top() + vec2(0.0, 34.0), Align2::CENTER_CENTER, "🖥", FontId::proportional(34.0), accent);
-        let name: String = if c.hostname.chars().count() > 20 {
-            c.hostname.chars().take(19).collect::<String>() + "…"
+        if thumbs {
+            // Ekran önizlemesi (16:9 kutu, görüntü en-boy oranı korunarak sığdırılır)
+            let bx = Rect::from_min_size(rect.left_top() + vec2(10.0, 30.0), vec2(rect.width() - 20.0, 117.0));
+            p.rect_filled(bx, 4.0, Color32::from_gray(if c.online { 40 } else { 215 }));
+            match &c.thumb {
+                Some(tex) => {
+                    let t = tex.size_vec2();
+                    let scale = (bx.width() / t.x).min(bx.height() / t.y);
+                    let img = Rect::from_center_size(bx.center(), t * scale);
+                    p.image(tex.id(), img, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                None => {
+                    let note = if !c.online {
+                        ""
+                    } else if !c.v2 {
+                        "Önizleme için istemciyi güncelleyin"
+                    } else if c.screen_error {
+                        "Ekran görüntüsü alınamıyor"
+                    } else {
+                        "Bekleniyor…"
+                    };
+                    let col = if c.online { Color32::from_gray(170) } else { Color32::from_gray(150) };
+                    p.text(bx.center() - vec2(0.0, 8.0), Align2::CENTER_CENTER, "🖥", FontId::proportional(30.0), col);
+                    p.text(bx.center() + vec2(0.0, 24.0), Align2::CENTER_CENTER, note, FontId::proportional(11.0), col);
+                }
+            }
+        } else {
+            p.text(rect.center_top() + vec2(0.0, 34.0), Align2::CENTER_CENTER, "🖥", FontId::proportional(34.0), accent);
+        }
+        let name: String = if c.hostname.chars().count() > 24 {
+            c.hostname.chars().take(23).collect::<String>() + "…"
         } else {
             c.hostname.clone()
         };
-        p.text(rect.center_top() + vec2(0.0, 66.0), Align2::CENTER_CENTER, name, FontId::proportional(14.5), Color32::from_gray(20));
-        p.text(rect.center_top() + vec2(0.0, 84.0), Align2::CENTER_CENTER, &c.ip, FontId::proportional(12.0), Color32::from_gray(110));
-        let group = if c.group.is_empty() { "Grup yok".to_string() } else { c.group.clone() };
-        p.text(rect.center_top() + vec2(0.0, 100.0), Align2::CENTER_CENTER, group, FontId::proportional(12.0), Color32::from_gray(90));
-        let status: String = if status.chars().count() > 24 { status.chars().take(23).collect::<String>() + "…" } else { status };
-        p.text(rect.center_top() + vec2(0.0, 118.0), Align2::CENTER_CENTER, status, FontId::proportional(12.5), accent);
+        p.text(rect.center_top() + vec2(0.0, 66.0 + shift), Align2::CENTER_CENTER, name, FontId::proportional(14.5), Color32::from_gray(20));
+        if thumbs {
+            // Önizlemede IP ve grup tek satır
+            let group = if c.group.is_empty() { String::new() } else { format!("  ·  {}", c.group) };
+            p.text(rect.center_top() + vec2(0.0, 84.0 + shift), Align2::CENTER_CENTER, format!("{}{group}", c.ip), FontId::proportional(12.0), Color32::from_gray(100));
+        } else {
+            p.text(rect.center_top() + vec2(0.0, 84.0), Align2::CENTER_CENTER, &c.ip, FontId::proportional(12.0), Color32::from_gray(110));
+            let group = if c.group.is_empty() { "Grup yok".to_string() } else { c.group.clone() };
+            p.text(rect.center_top() + vec2(0.0, 100.0), Align2::CENTER_CENTER, group, FontId::proportional(12.0), Color32::from_gray(90));
+        }
+        let status: String = if status.chars().count() > 28 { status.chars().take(27).collect::<String>() + "…" } else { status };
+        let status_y = if thumbs { 102.0 + shift } else { 118.0 };
+        p.text(rect.center_top() + vec2(0.0, status_y), Align2::CENTER_CENTER, status, FontId::proportional(12.5), accent);
     }
     resp.on_hover_text(format!(
         "{}\nIP: {}\nSistem: {}\nSürüm: {}\nGrup: {}",
@@ -631,6 +718,16 @@ impl eframe::App for App {
         self.update.auto_check(ctx, &self.sh);
         self.update.show(ctx, &self.sh);
         self.control.show(ctx, &self.sh, &self.selected);
+        if let Some(id) = self.control.desktop_request.take() {
+            self.desktop.open_for(&self.sh, id);
+        }
+        self.desktop.show(ctx, &self.sh, &mut self.textures);
+        self.client_update.show(ctx, &self.sh);
+        {
+            let mut s = lock(&self.sh);
+            let thumbs = !s.data.hide_thumbs;
+            s.sync_screens(self.desktop.active(), thumbs);
+        }
         self.transfer.show(ctx, &self.sh, &self.selected);
         self.dialogs(ctx);
     }

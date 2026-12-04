@@ -1,2 +1,4 @@
 *.sh text eol=lf
 *.run binary
+packaging/linux/istemci-deb/* text eol=lf
+*.service text eol=lf

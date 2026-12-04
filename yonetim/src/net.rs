@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use lab_common::models::KeyKind;
 use lab_common::net::{read_frame, write_frame};
 use lab_common::totp;
-use lab_common::protocol::{ToClient, ToServer};
+use lab_common::protocol::{SealedKeys, ToClient, ToServer};
 use lab_common::transfer::{self, SecretFn};
 use lab_common::util::incoming_dir;
 use lab_common::{discovery, SERVER_FILE_PORT, SERVER_PORT};
 
-use crate::state::{lock, ClientConn, DesktopFrame, KnownClient, SharedRef, TStatus, TransferJob};
+use crate::state::{lock, ClientConn, ClientExt, KnownClient, ScreenImage, SharedRef, TStatus, TransferJob, UpdateState};
 
 /// Bir bilgisayardan bu süre içinde en fazla `MOBILE_MAX_FAILS` hatalı mobil kod kabul edilir.
 const MOBILE_FAIL_WINDOW: Duration = Duration::from_secs(60);
@@ -40,6 +40,8 @@ pub fn start(shared: SharedRef) {
     let fetch: transfer::FetchFn = Arc::new(move |folder: &str, name: &str| {
         if folder == lab_common::models::MEDIA_FETCH_FOLDER {
             crate::media::fetch_path(&sh, name)
+        } else if folder == lab_common::release::UPDATE_FETCH_FOLDER {
+            crate::update::dist_path(name)
         } else {
             crate::drive::fetch_path(&sh, folder, name)
         }
@@ -115,6 +117,8 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
         }
         let bundle = s.bundle_for(&group);
         let _ = tx.send(ToClient::Welcome { bundle });
+        // Uzaktan güncellemenin durumu yeniden bağlanınca da görünsün.
+        let prev_update = s.clients.get(&id).and_then(|c| c.ext.update.clone());
         s.clients.insert(
             id.clone(),
             ClientConn {
@@ -130,6 +134,7 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 online: true,
                 tx: Some(tx),
                 conn_no,
+                ext: ClientExt { update: prev_update, ..Default::default() },
             },
         );
         s.data.known.insert(id.clone(), KnownClient { hostname: hostname.clone(), ip: ip.clone(), os, group });
@@ -151,6 +156,12 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
     let mut used_codes: HashSet<(u64, i64)> = HashSet::new();
 
     while let Ok(msg) = read_frame::<_, ToServer>(&mut reader) {
+        // Ekran görüntüleri ortak durum kilitlenmeden önce çözülür.
+        let decoded = match &msg {
+            ToServer::Screen { jpeg, .. } => decode_image(jpeg),
+            ToServer::DesktopFrame { png, .. } => decode_image(png),
+            _ => None,
+        };
         let mut s = lock(&shared);
         match msg {
             ToServer::MobileCode { code } => {
@@ -220,19 +231,38 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 s.log(format!("✔ {hostname} bildirimi onayladı (#{nid})"));
             }
             ToServer::Log(text) => s.log(format!("{hostname}: {text}")),
-            ToServer::DesktopFrame { width, height, png } => {
-                s.desktop_frames.insert(
-                    id.clone(),
-                    DesktopFrame { width, height, png, error: None },
-                );
-                s.repaint();
+            ToServer::DesktopFrame { width, height, .. } | ToServer::Screen { width, height, .. } => {
+                if let Some(image) = decoded {
+                    s.screen_seq += 1;
+                    let seq = s.screen_seq;
+                    s.screens.insert(id.clone(), ScreenImage { image: Some(image), width, height, seq, error: None });
+                    s.repaint();
+                }
             }
             ToServer::DesktopError(text) => {
-                s.desktop_frames.insert(
-                    id.clone(),
-                    DesktopFrame { error: Some(text), ..DesktopFrame::default() },
-                );
-                s.log(format!("🖥 {hostname}: ekran yakalama hatası"));
+                let first = s.screens.get(&id).is_none_or(|f| f.error.as_deref() != Some(text.as_str()));
+                s.screen_seq += 1;
+                let seq = s.screen_seq;
+                s.screens.insert(id.clone(), ScreenImage { error: Some(text), seq, ..ScreenImage::default() });
+                if first {
+                    s.log(format!("🖥 {hostname}: ekran yakalama hatası"));
+                }
+                s.repaint();
+            }
+            ToServer::Info(info) => {
+                if let Some(c) = s.clients.get_mut(&id) {
+                    c.ext.info = info;
+                }
+                s.repaint();
+            }
+            ToServer::MobileOffer(offer) => handle_mobile_offer(&mut s, &id, &hostname, offer),
+            ToServer::UpdateStatus { done, ok, message } => {
+                if done {
+                    s.log(format!("⬆ {hostname}: {message}"));
+                }
+                if let Some(c) = s.clients.get_mut(&id) {
+                    c.ext.update = Some(UpdateState { done, ok, message });
+                }
                 s.repaint();
             }
             ToServer::Pong | ToServer::Hello { .. } => {}
@@ -251,6 +281,49 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
     if gone {
         s.log(format!("{hostname} bağlantısı koptu"));
         s.push_peers();
+    }
+}
+
+/// JPEG/PNG ekran görüntüsünü egui görüntüsüne çevirir.
+fn decode_image(bytes: &[u8]) -> Option<Arc<eframe::egui::ColorImage>> {
+    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(Arc::new(eframe::egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())))
+}
+
+/// İstemcideki Lab Kilit servisi mobil kod anahtarlarını istiyor. Servisin kimlik anahtarı ilk
+/// görüşte sabitlenir; anahtarlar yalnızca bu kimliğin imzaladığı geçici anahtara şifrelenir.
+/// Kimlik değişmişse (ör. bilgisayar yeniden kuruldu ya da başka bir program aynı kimlikle
+/// bağlandı) yönetici "Anahtarlar" penceresinden onaylayana kadar anahtar gönderilmez.
+fn handle_mobile_offer(s: &mut crate::state::Shared, id: &str, hostname: &str, offer: lab_common::protocol::MobileOffer) {
+    let rev = s.mobile_rev();
+    if offer.rev == rev {
+        return;
+    }
+    let key = lab_common::b64::encode(&offer.service_pub);
+    let pinned = s.data.service_keys.get(id).cloned();
+    if pinned.as_ref().is_some_and(|p| *p != key) {
+        if s.key_conflicts.insert(id.to_string(), key).is_none() {
+            s.log(format!(
+                "⚠ {hostname}: Lab Kilit servisinin kimliği değişmiş; mobil kod anahtarları gönderilmedi. \
+                 Bilgisayar yeniden kurulduysa Anahtarlar penceresinden onaylayın."
+            ));
+        }
+        return;
+    }
+    let plain = serde_json::to_vec(&s.mobile_secrets()).unwrap_or_default();
+    match lab_common::sign::seal(&offer.service_pub, &offer.eph_pub, &offer.sig, &plain) {
+        Ok((eph_pub, data)) => {
+            if pinned.is_none() {
+                s.data.service_keys.insert(id.to_string(), key);
+                s.save();
+            }
+            if let Some(tx) = s.clients.get(id).and_then(|c| c.tx.clone()) {
+                let _ = tx.send(ToClient::MobileKeys(SealedKeys { eph_pub, data, rev }));
+            }
+            s.log(format!("📱 {hostname}: çevrimdışı mobil kod anahtarları gönderildi"));
+        }
+        Err(e) => s.log(format!("⚠ {hostname}: mobil anahtar teklifi reddedildi: {e}")),
     }
 }
 

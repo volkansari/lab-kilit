@@ -1,0 +1,13 @@
+[Unit]
+Description=Lab Kilit servisi (uzaktan güncelleme, çevrimdışı mobil kod)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/lab-istemci servis
+Restart=always
+RestartSec=3
+# Uzaktan güncellemede apt-get bu servisin alt sürecidir; servis yeniden başlarken kurulum yarıda kesilmesin.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

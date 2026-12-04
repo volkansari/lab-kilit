@@ -13,6 +13,7 @@ rand.workspace = true
 dirs.workspace = true
 hex.workspace = true
 png.workspace = true
+ring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Media_Audio"] }

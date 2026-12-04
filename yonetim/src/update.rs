@@ -7,7 +7,9 @@
 //! - Debian / Ubuntu / Pardus: .deb paketleri `pkexec apt-get install` ile kurulur
 //!   (Pardus 23 sürümü kendi `pardus23` paketlerini, 32 bit sürüm i386 paketlerini alır).
 //!
-//! Öğrenci bilgisayarları bu mekanizmayla güncellenmez (istemci yönetici yetkisiyle çalışmaz).
+//! Öğrenci bilgisayarları "İstemcileri Güncelle" penceresinden bu panelin sürümüne güncellenir:
+//! panel dosyaları GitHub'dan indirip imzasını doğrular ve yerel ağda istemcilere verir; kurulumu
+//! istemcideki Lab Kilit servisi, imzayı kendisi de doğrulayarak yapar (`win_clientupdate`).
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
@@ -24,6 +26,7 @@ use crate::state::{lock, SharedRef};
 use crate::widgets::dialog;
 
 const API_URL: &str = "https://api.github.com/repos/volkansari/lab-kilit/releases/latest";
+const TAG_API_URL: &str = "https://api.github.com/repos/volkansari/lab-kilit/releases/tags/v";
 pub const RELEASES_URL: &str = "https://github.com/volkansari/lab-kilit/releases";
 /// Debian derlemesinin türü: Pardus 23 / Debian 12 yapısında derleme sırasında "pardus23" verilir.
 const VARIANT: Option<&str> = option_env!("LABKILIT_VARIANT");
@@ -46,18 +49,7 @@ struct GhAsset {
     size: u64,
 }
 
-/// "v1.4.2" / "1.4.2" -> (1, 4, 2)
-pub fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
-    let s = s.trim().trim_start_matches(['v', 'V']);
-    let core = s.split(['-', '+']).next()?;
-    let mut it = core.split('.').map(|p| p.parse::<u32>());
-    let v = (it.next()?.ok()?, it.next().unwrap_or(Ok(0)).ok()?, it.next().unwrap_or(Ok(0)).ok()?);
-    Some(v)
-}
-
-pub fn is_newer(tag: &str, current: &str) -> bool {
-    matches!((parse_version(tag), parse_version(current)), (Some(a), Some(b)) if a > b)
-}
+pub use lab_common::release::{is_newer, parse_version, sum_for};
 
 /// Bu bilgisayar için indirilecek dosyalar ve doğrulama listesi.
 #[derive(Debug, PartialEq)]
@@ -104,15 +96,6 @@ fn installed_copy() -> bool {
     }
 }
 
-/// SHA-256 listesinde (`<özet>  [klasör/]<ad>`) dosyanın özetini bulur.
-pub fn sum_for(list: &str, name: &str) -> Option<String> {
-    list.lines().find_map(|l| {
-        let mut parts = l.split_whitespace();
-        let hash = parts.next()?;
-        let file = parts.next()?.trim_start_matches('*');
-        (file.rsplit('/').next() == Some(name) && hash.len() == 64).then(|| hash.to_ascii_lowercase())
-    })
-}
 
 /// Yayımlanmış yeni bir sürüm.
 #[derive(Clone, Debug)]
@@ -131,18 +114,116 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-/// GitHub'daki son sürümü denetler; bu sürümden yeniyse döndürür.
-pub fn check() -> Result<Option<Release>, String> {
+fn fetch_release(url: &str) -> Result<GhRelease, String> {
     let resp = agent()
-        .get(API_URL)
+        .get(url)
         .set("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| match e {
             ureq::Error::Status(403 | 429, _) => "GitHub istek sınırı aşıldı, daha sonra tekrar deneyin.".to_string(),
+            ureq::Error::Status(404, _) => "Bu sürüm GitHub'da bulunamadı.".to_string(),
             ureq::Error::Status(code, _) => format!("GitHub yanıtı: {code}"),
             ureq::Error::Transport(t) => format!("GitHub'a bağlanılamadı: {t}"),
         })?;
-    let rel: GhRelease = resp.into_json().map_err(|e| format!("GitHub yanıtı okunamadı: {e}"))?;
+    resp.into_json().map_err(|e| format!("GitHub yanıtı okunamadı: {e}"))
+}
+
+/// Panelin öğrenci bilgisayarlarına dağıttığı güncelleme dosyalarının klasörü.
+pub fn dist_dir() -> PathBuf {
+    lab_common::util::data_dir().join("guncelleme-dagitim")
+}
+
+/// İstemcilerin çektiği güncelleme dosyası (yalnızca bu klasördeki düz dosya adları).
+pub fn dist_path(name: &str) -> Option<PathBuf> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+        return None;
+    }
+    let p = dist_dir().join(name);
+    p.is_file().then_some(p)
+}
+
+fn sha256_file(path: &Path) -> Option<String> {
+    let mut f = File::open(path).ok()?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Some(format!("{:x}", h.finalize()))
+}
+
+fn download_small(asset: &GhAsset) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    agent()
+        .get(&asset.browser_download_url)
+        .call()
+        .map_err(|e| format!("{} indirilemedi: {e}", asset.name))?
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("{} okunamadı: {e}", asset.name))?;
+    Ok(out)
+}
+
+/// `version` sürümünün öğrenci bilgisayarı dosyalarını (verilen platformlar için) GitHub'dan
+/// indirir ve imzasıyla doğrular. Dosyalar istemcilere bu panelin dosya portundan verilir.
+pub fn prepare_client_files(version: &str, platforms: &[String], progress: &dyn Fn(String)) -> Result<(), String> {
+    progress(format!("GitHub'da v{version} aranıyor…"));
+    let rel = fetch_release(&format!("{TAG_API_URL}{version}"))?;
+    let find = |name: &str| rel.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("Sürümde {name} dosyası yok."));
+    let dir = dist_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Eski sürümlerin büyük dosyaları silinir (listeler ve imzalar her seferinde yeniden indirilir).
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            if !e.file_name().to_string_lossy().contains(version) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for platform in platforms {
+        let Some(files) = lab_common::release::client_files(version, platform) else { continue };
+        if !seen.insert(files.file.clone()) {
+            continue;
+        }
+        let sums = download_small(find(&files.sums)?)?;
+        let sig = download_small(find(&files.sig())?)
+            .map_err(|e| format!("{e} (imzalı sürümler 1.6.0 ile başlar)"))?;
+        if !lab_common::sign::verify_release(&sums, &sig) {
+            return Err(format!("{} imzası doğrulanamadı.", files.sums));
+        }
+        let want = sum_for(&String::from_utf8_lossy(&sums), &files.file)
+            .ok_or_else(|| format!("{} doğrulama listesinde yok.", files.file))?;
+        let path = dir.join(&files.file);
+        if sha256_file(&path).as_deref() != Some(want.as_str()) {
+            let asset = find(&files.file)?;
+            progress(format!("{} indiriliyor ({})…", files.file, lab_common::util::human_size(asset.size)));
+            let resp = agent().get(&asset.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {e}", files.file))?;
+            let part = dir.join(format!("{}.part", files.file));
+            let mut w = BufWriter::new(File::create(&part).map_err(|e| e.to_string())?);
+            std::io::copy(&mut resp.into_reader(), &mut w).map_err(|e| format!("{} indirilirken bağlantı kesildi: {e}", files.file))?;
+            w.flush().map_err(|e| e.to_string())?;
+            drop(w);
+            if sha256_file(&part).as_deref() != Some(want.as_str()) {
+                let _ = fs::remove_file(&part);
+                return Err(format!("{} doğrulanamadı (SHA-256 uyuşmuyor).", files.file));
+            }
+            fs::rename(&part, &path).map_err(|e| e.to_string())?;
+        }
+        fs::write(dir.join(&files.sums), &sums).map_err(|e| e.to_string())?;
+        fs::write(dir.join(files.sig()), &sig).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// GitHub'daki son sürümü denetler; bu sürümden yeniyse döndürür.
+pub fn check() -> Result<Option<Release>, String> {
+    let rel = fetch_release(API_URL)?;
     if !is_newer(&rel.tag_name, VERSION) {
         return Ok(None);
     }
@@ -414,10 +495,10 @@ impl UpdateWin {
                     if can_install {
                         ui.weak(if cfg!(windows) {
                             "Kurulum yönetici onayı ister. Onaylayınca panel kapanır, kurulum bitince \
-                             yeniden açılır. Öğrenci bilgisayarları ayrıca güncellenmelidir."
+                             yeniden açılır. Öğrenci bilgisayarlarını sonra araç çubuğundaki "⬆ Güncelle" ile güncelleyin."
                         } else {
                             "Paketler yönetici parolasıyla (pkexec) kurulur ve panel yeniden açılır. \
-                             Öğrenci bilgisayarları ayrıca güncellenmelidir."
+                             Öğrenci bilgisayarlarını sonra araç çubuğundaki "⬆ Güncelle" ile güncelleyin."
                         });
                     } else {
                         ui.weak("Bu panel bir kurulum programıyla kurulmamış. Yeni sürümü sürüm sayfasından indirin.");

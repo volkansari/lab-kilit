@@ -2185,6 +2185,7 @@ dependencies = [
  "hex",
  "png 0.17.16",
  "rand 0.8.8",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

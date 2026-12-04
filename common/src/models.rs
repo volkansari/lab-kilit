@@ -263,6 +263,11 @@ pub struct ClientBundle {
     pub drive: Vec<DriveFolderSync>,
     /// Kilit ekranında sırayla gösterilecek resim ve videolar (dosyalar yönetimden çekilir).
     pub media: Vec<MediaItem>,
+    /// Paneli gönderen yönetim programının sürümü (eski paneller boş bırakır).
+    pub panel_version: String,
+    /// Mobil anahtarların sürümü (özet). İstemcideki servisin anahtarları farklıysa servis,
+    /// panelden şifreli yeni anahtarları ister (çevrimdışı mobil kod için). Mobil anahtar yoksa boş.
+    pub mobile_rev: String,
 }
 
 /// İstemcilerin medya dosyalarını çekerken kullandığı klasör adı (`transfer::fetch_file`).

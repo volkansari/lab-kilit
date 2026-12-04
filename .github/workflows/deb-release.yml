@@ -501,10 +501,32 @@ jobs:
           name: lab-kilit-mobil-ios
           path: release/ios
 
+      # Öğrenci bilgisayarlarındaki Lab Kilit servisi yalnızca bu imzayı taşıyan sürümleri kurar
+      # (uzaktan güncelleme). Açık anahtar: common/src/sign.rs RELEASE_PUBLIC_KEY.
+      - name: Sign checksum lists
+        env:
+          SIGNING_KEY: ${{ secrets.LABKILIT_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::LABKILIT_SIGNING_KEY gizli değeri tanımlı değil"; exit 1; fi
+          umask 077
+          key="$RUNNER_TEMP/imza.pem"
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          pub=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          if [ "$pub" != "0b03351e59aac523a8dcb6f1c76e6fe92bf5e61faede245d289213910ae38e0e" ]; then
+            echo "::error::İmza anahtarı koddaki açık anahtarla eşleşmiyor"; rm -f "$key"; exit 1
+          fi
+          openssl pkey -in "$key" -pubout -out "$RUNNER_TEMP/imza.pub"
+          for f in $(find release -name '*SHA256SUMS.txt'); do
+            openssl pkeyutl -sign -inkey "$key" -rawin -in "$f" -out "$f.sig"
+            openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/imza.pub" -rawin -in "$f" -sigfile "$f.sig"
+          done
+          rm -f "$key"
+          find release -name '*.sig'
+
       - name: Publish packages to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux amd64 and i386 (32-bit), Pardus 23 / Debian 12 (amd64, *-pardus23-*), Debian packages and Debian setups (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
-          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux-i386/* release/pardus23/* release/android/* release/ios/* --clobber
+          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux/LINUX-SHA256SUMS.txt.sig release/linux-i386/* release/pardus23/* release/android/* release/ios/* --clobber

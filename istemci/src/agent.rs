@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use chrono::{Local, NaiveDate, Timelike};
 use lab_common::models::{ClientBundle, IdleAction, KeyKind, PeerInfo, Settings};
 use lab_common::net::{connect, read_frame, write_frame};
-use lab_common::protocol::{ToClient, ToServer};
+use lab_common::protocol::{ClientInfo, SealedKeys, ToClient, ToServer, PROTOCOL_V2};
+use lab_common::release;
 use lab_common::transfer::{self, SecretFn};
 use lab_common::util::{countdown, incoming_dir};
 use lab_common::{discovery, CLIENT_FILE_PORT, LOCAL_CTRL_PORT, SERVER_PORT, VERSION};
@@ -21,6 +22,7 @@ use sysinfo::System;
 use crate::config::ClientConfig;
 use crate::ipc::{CtrlReq, CtrlResp, LockIn, LockMedia, LockOut, LockScreenData, PopupData};
 use crate::platform;
+use crate::servis::{self, SvcReq, SvcResp};
 
 pub struct Agent {
     cfg: ClientConfig,
@@ -47,6 +49,24 @@ pub struct Agent {
     drive_again: bool,
     media_running: bool,
     media_again: bool,
+    /// Bu oturumda yönetimden ilk paket (Welcome) geldi mi (panel sürümü ancak o zaman bilinir)
+    welcomed: bool,
+    /// 1.6+ ekran görüntüsü akışı: (aralık ms, en büyük genişlik, JPEG kalitesi); aralık 0 = kapalı
+    screen: (u32, u32, u8),
+    screen_gen: u64,
+    /// Lab Kilit servisinin durumu (çalışmıyorsa None)
+    svc: Option<SvcInfo>,
+    /// Yönetime son gönderilen istemci bilgisi (değişince yeniden gönderilir)
+    info_sent: Option<ClientInfo>,
+    /// Son mobil anahtar teklifi: (paket sürümü, zaman)
+    offer_sent: Option<(String, Instant)>,
+    updating: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct SvcInfo {
+    rev: String,
+    keys: usize,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -103,10 +123,45 @@ impl Agent {
         self.send(ToServer::Status { locked: self.locked, unlocked_by: self.unlocked_by.clone() });
     }
 
-    /// Kilitlenirse açılabilir mi: yönetim paneline bağlı (panel / mobil kod) veya USB anahtar kayıtlı.
+    /// Kilitlenirse açılabilir mi: yönetim paneline bağlı (panel / mobil kod), USB anahtar kayıtlı
+    /// ya da servis çevrimdışı mobil kod anahtarlarını saklıyor.
     fn can_unlock_later(&self) -> bool {
         self.to_server.is_some()
+            || self.offline_mobile()
             || self.cfg.bundle.as_ref().is_some_and(|b| b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })))
+    }
+
+    /// Yönetim bağlantısı olmadan mobil kod doğrulanabilir mi (servis anahtarları saklıyor)?
+    fn offline_mobile(&self) -> bool {
+        self.svc.as_ref().is_some_and(|s| s.keys > 0)
+    }
+
+    /// Bağlı yönetim paneli yeni mesajları (1.6+) anlıyor mu?
+    fn panel_v2(&self) -> bool {
+        self.welcomed
+            && self.to_server.is_some()
+            && self.cfg.bundle.as_ref().is_some_and(|b| release::at_least(&b.panel_version, PROTOCOL_V2))
+    }
+
+    fn client_info(&self) -> ClientInfo {
+        ClientInfo {
+            platform: release::platform(),
+            service: self.svc.is_some(),
+            mobile_keys: self.svc.as_ref().map_or(0, |s| s.keys),
+            control_error: crate::input::unavailable(),
+        }
+    }
+
+    /// İstemci bilgisi değiştiyse yönetime bildirir.
+    fn send_info(&mut self) {
+        if !self.panel_v2() {
+            return;
+        }
+        let info = self.client_info();
+        if self.info_sent.as_ref() != Some(&info) {
+            self.send(ToServer::Info(info.clone()));
+            self.info_sent = Some(info);
+        }
     }
 
     fn lock_screen_data(&self) -> LockScreenData {
@@ -131,7 +186,8 @@ impl Agent {
             hostname: self.hostname.clone(),
             group: self.cfg.group.clone(),
             connected: self.to_server.is_some(),
-            mobile_unlock: b.mobile_unlock,
+            // Bağlıyken kodu yönetim, bağlı değilken servis doğrular.
+            mobile_unlock: (self.to_server.is_some() && b.mobile_unlock) || self.offline_mobile(),
         }
     }
 
@@ -284,13 +340,195 @@ fn read_lock_ui(me: AgentRef, stdout: ChildStdout) {
                 let mut a = lock(&me);
                 if a.to_server.is_some() {
                     a.send(ToServer::MobileCode { code });
+                } else if a.offline_mobile() {
+                    drop(a);
+                    let me = me.clone();
+                    thread::spawn(move || verify_offline(me, code));
                 } else {
                     a.send_lock(&LockIn::CodeRejected {
-                        message: "Sunucu bağlantısı yok. Mobil kod yalnızca sunucuya bağlıyken kullanılabilir.".into(),
+                        message: "Yönetim bağlantısı yok ve bu bilgisayarda çevrimdışı mobil kod anahtarı yok.".into(),
                     });
                 }
             }
             Err(_) => {}
+        }
+    }
+}
+
+/// Yönetime bağlı değilken girilen mobil kodu servis doğrular.
+fn verify_offline(me: AgentRef, code: String) {
+    let resp = servis::call(&SvcReq::MobileVerify { code });
+    let mut a = lock(&me);
+    let message = match resp {
+        Ok(SvcResp::Verified { teacher: Some(t), .. }) => {
+            if a.locked {
+                let by = format!("{t} (mobil kod, çevrimdışı)");
+                a.set_locked(&me, false, Some(by.clone()));
+                a.log(format!("Kilit açıldı: {by}"));
+            }
+            return;
+        }
+        Ok(SvcResp::Verified { message, .. }) => message,
+        Ok(_) => "Beklenmeyen servis yanıtı".to_string(),
+        Err(e) => e,
+    };
+    a.send_lock(&LockIn::CodeRejected { message });
+}
+
+/// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
+fn refresh_service(me: &AgentRef) {
+    let st = match servis::call(&SvcReq::Status) {
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, .. }) => Some(SvcInfo { rev: mobile_rev, keys: mobile_keys }),
+        _ => None,
+    };
+    {
+        let mut a = lock(me);
+        if a.svc != st {
+            a.svc = st;
+            a.push_lock_state();
+        }
+        a.send_info();
+    }
+    maybe_offer_keys(me);
+}
+
+/// Servisin mobil anahtarları yönetimdekilerden farklıysa servis, yönetime imzalı bir teklif
+/// gönderir; yönetim anahtarları yalnızca bu servisin açabileceği biçimde şifreleyip yollar.
+fn maybe_offer_keys(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        if !a.panel_v2() {
+            return;
+        }
+        let rev = a.cfg.bundle.as_ref().map(|b| b.mobile_rev.clone()).unwrap_or_default();
+        match &a.svc {
+            Some(s) if s.rev != rev => {}
+            _ => return,
+        }
+        if a.offer_sent.as_ref().is_some_and(|(r, t)| *r == rev && t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        a.offer_sent = Some((rev, Instant::now()));
+    }
+    let me = me.clone();
+    thread::spawn(move || match servis::call(&SvcReq::MobileOffer) {
+        Ok(SvcResp::Offer(offer)) => lock(&me).send(ToServer::MobileOffer(offer)),
+        Ok(SvcResp::Error(e)) | Err(e) => eprintln!("[lab-istemci] Mobil anahtar teklifi alınamadı: {e}"),
+        Ok(_) => {}
+    });
+}
+
+fn install_mobile_keys(me: AgentRef, sealed: SealedKeys) {
+    match servis::call(&SvcReq::MobileInstall(sealed)) {
+        Ok(SvcResp::Ok) => {
+            refresh_service(&me);
+            let a = lock(&me);
+            let n = a.svc.as_ref().map_or(0, |s| s.keys);
+            a.log(format!("📱 Çevrimdışı mobil kod anahtarları güncellendi ({n} anahtar)"));
+        }
+        Ok(SvcResp::Error(e)) | Err(e) => lock(&me).log(format!("📱 Mobil anahtarlar servise kaydedilemedi: {e}")),
+        Ok(_) => {}
+    }
+}
+
+/// Yönetimin istediği sürüme servis aracılığıyla güncellenir.
+fn start_update(me: &AgentRef, version: String) {
+    let job = {
+        let mut a = lock(me);
+        if a.updating {
+            a.send(ToServer::UpdateStatus { done: true, ok: false, message: "Güncelleme zaten sürüyor.".into() });
+            return;
+        }
+        match (a.server_ip, a.cfg.bundle.as_ref()) {
+            (Some(ip), Some(b)) => {
+                let job = (ip.to_string(), b.lab_secret.clone());
+                a.updating = true;
+                // Yeni sürüm açıldığında kilit durumu korunsun (Windows'ta kurulum istemciyi kapatır).
+                a.cfg.resume_locked = Some(a.locked);
+                a.cfg.save();
+                Some(job)
+            }
+            _ => None,
+        }
+    };
+    let Some((server, secret)) = job else { return };
+    let me = me.clone();
+    thread::spawn(move || {
+        let status = |done: bool, ok: bool, message: String| lock(&me).send(ToServer::UpdateStatus { done, ok, message });
+        lock(&me).log(format!("⬆ {version} sürümüne güncelleniyor"));
+        let (ok, message, restart) = servis::update(&server, &secret, &version, |m| status(false, true, m.to_string()));
+        status(true, ok, message);
+        {
+            let mut a = lock(&me);
+            a.updating = false;
+            if !ok {
+                a.cfg.resume_locked = None;
+                a.cfg.save();
+            }
+        }
+        if ok && restart {
+            thread::sleep(Duration::from_secs(1));
+            restart_self(&me);
+        }
+    });
+}
+
+/// Ajanı (yeni kurulan) programla yeniden başlatır.
+fn restart_self(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        a.kill_lock_ui();
+        a.kill_timer();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Paket güncellenince çalışan dosya silinmiş görünür; kurulu yol tercih edilir.
+        let installed = PathBuf::from("/usr/bin/lab-istemci");
+        let exe = if installed.exists() { installed } else { std::env::current_exe().unwrap_or_default() };
+        let err = Command::new(exe).args(std::env::args_os().skip(1)).exec();
+        eprintln!("[lab-istemci] Yeniden başlatılamadı: {err}");
+    }
+    #[cfg(not(unix))]
+    {
+        let exe = std::env::current_exe().unwrap_or_default();
+        if Command::new(exe).args(std::env::args_os().skip(1)).spawn().is_ok() {
+            std::process::exit(0);
+        }
+    }
+}
+
+/// Yönetimin istediği aralıkla ekran görüntüsü gönderir (önizleme ve uzak masaüstü).
+fn screen_loop(me: AgentRef) {
+    let mut last: Option<Instant> = None;
+    let mut gen = 0;
+    loop {
+        let ((interval, max_width, quality), g) = {
+            let a = lock(&me);
+            (a.screen, a.screen_gen)
+        };
+        if g != gen {
+            gen = g;
+            last = None;
+        }
+        if interval == 0 || last.is_some_and(|t| t.elapsed() < Duration::from_millis(interval as u64)) {
+            thread::sleep(Duration::from_millis(30));
+            continue;
+        }
+        last = Some(Instant::now());
+        let frame = platform::capture_screen_rgba()
+            .and_then(|(w, h, rgba)| platform::encode_jpeg(w, h, rgba, max_width, quality).map(|jpeg| (w, h, jpeg)));
+        let mut a = lock(&me);
+        if a.screen_gen != gen {
+            continue;
+        }
+        match frame {
+            Ok((width, height, jpeg)) => a.send(ToServer::Screen { width, height, jpeg }),
+            Err(e) => {
+                a.send(ToServer::DesktopError(e));
+                // Hata kalıcıysa (ör. Wayland) sürekli denenmesin.
+                a.screen.0 = 0;
+            }
         }
     }
 }
@@ -341,7 +579,12 @@ pub fn run(server: Option<String>, group: Option<String>) {
     // Önceki çalıştırma çökmüşse Görev Yöneticisi kapalı kalmış olabilir.
     platform::set_task_manager(true);
 
-    let lock_on_start = cfg.bundle.as_ref().map(|b| b.settings.lock_on_start).unwrap_or(true);
+    // Uzaktan güncellemeden sonra önceki kilit durumu sürer.
+    let resume = cfg.resume_locked.take();
+    if resume.is_some() {
+        cfg.save();
+    }
+    let lock_on_start = resume.unwrap_or_else(|| cfg.bundle.as_ref().map(|b| b.settings.lock_on_start).unwrap_or(true));
     let me: AgentRef = Arc::new(Mutex::new(Agent {
         cfg,
         hostname: platform::hostname(),
@@ -365,6 +608,13 @@ pub fn run(server: Option<String>, group: Option<String>) {
         drive_again: false,
         media_running: false,
         media_again: false,
+        welcomed: false,
+        screen: (0, 0, 0),
+        screen_gen: 0,
+        svc: None,
+        info_sent: None,
+        offer_sent: None,
+        updating: false,
     }));
     if lock_on_start {
         let mut a = lock(&me);
@@ -417,6 +667,19 @@ pub fn run(server: Option<String>, group: Option<String>) {
     {
         let me = me.clone();
         thread::spawn(move || net_loop(me));
+    }
+
+    // Ekran görüntüsü akışı ve Lab Kilit servisi durumu
+    {
+        let me = me.clone();
+        thread::spawn(move || screen_loop(me));
+    }
+    {
+        let me = me.clone();
+        thread::spawn(move || loop {
+            refresh_service(&me);
+            thread::sleep(Duration::from_secs(30));
+        });
     }
 
     // Zamanlayıcı
@@ -552,6 +815,12 @@ fn net_loop(me: AgentRef) {
                 let _ = session(&me, stream);
                 let mut a = lock(&me);
                 a.to_server = None;
+                a.welcomed = false;
+                a.info_sent = None;
+                a.offer_sent = None;
+                a.screen = (0, 0, 0);
+                a.screen_gen += 1;
+                a.desktop_fps = 0;
                 a.push_lock_state();
                 eprintln!("[lab-istemci] Sunucu bağlantısı koptu");
             }
@@ -570,6 +839,7 @@ fn session(me: &AgentRef, stream: TcpStream) -> std::io::Result<()> {
     {
         let mut a = lock(me);
         a.server_ip = Some(server_ip);
+        a.welcomed = false;
         let hello = ToServer::Hello {
             id: a.cfg.id.clone(),
             hostname: a.hostname.clone(),
@@ -655,8 +925,11 @@ fn handle(me: &AgentRef, msg: ToClient) {
     let mut a = lock(me);
     match msg {
         ToClient::Welcome { bundle } | ToClient::Bundle(bundle) => {
+            a.welcomed = true;
             a.apply_bundle(bundle);
+            a.send_info();
             drop(a);
+            maybe_offer_keys(me);
             start_drive_sync(me);
             start_media_sync(me);
         }
@@ -707,6 +980,23 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.desktop_fps = 0;
             a.last_desktop_frame = None;
             a.log("Uzak masaüstü izleme durduruldu");
+        }
+        ToClient::Screen { interval_ms, max_width, quality } => {
+            a.screen = (interval_ms, max_width, quality);
+            a.screen_gen += 1;
+        }
+        ToClient::Input(ev) => {
+            drop(a);
+            crate::input::send(ev);
+        }
+        ToClient::MobileKeys(sealed) => {
+            drop(a);
+            let me = me.clone();
+            thread::spawn(move || install_mobile_keys(me, sealed));
+        }
+        ToClient::Update { version } => {
+            drop(a);
+            start_update(me, version);
         }
     }
 }

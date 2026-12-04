@@ -17,6 +17,8 @@ pub struct ClientConfig {
     /// Sunucudan alınan son yapılandırma (sunucuya ulaşılamazsa kullanılır)
     pub bundle: Option<ClientBundle>,
     pub shown_notifications: Vec<u64>,
+    /// Uzaktan güncelleme öncesindeki kilit durumu: yeni sürüm açılınca bir kez uygulanır.
+    pub resume_locked: Option<bool>,
 }
 
 impl ClientConfig {

@@ -23,6 +23,9 @@ dirs = "5"
 hex = "0.4"
 image = "0.25"
 png = "0.17"
+# Sürüm imzası (Ed25519) ve mobil anahtarların şifreli aktarımı (X25519 + ChaCha20-Poly1305).
+# Yönetim panelinde rustls aracılığıyla zaten derlenen sürüm.
+ring = "0.17"
 
 [profile.release]
 opt-level = 3

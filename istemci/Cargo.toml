@@ -21,12 +21,17 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
+    # Servis: güncellemeden sonra istemciyi oturumdaki kullanıcı adına başlatmak için
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Environment",
 ] }
 
-# Linux uzak masaüstü: X11 ekran görüntüsü (saf Rust, sistem kütüphanesi gerektirmez;
-# eframe/winit zaten aynı sürümü kullanır).
+# Linux uzak masaüstü: X11 ekran görüntüsü ve XTEST ile fare/klavye (saf Rust, sistem kütüphanesi
+# gerektirmez; eframe/winit zaten aynı sürümü kullanır).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-x11rb = "0.13"
+x11rb = { version = "0.13", features = ["xtest"] }
 
 [build-dependencies]
 winresource = "0.1"
@@ -39,14 +44,18 @@ depends = "$auto"
 # Kilit ekranında video oynatmak için (resimler ffmpeg olmadan da gösterilir).
 recommends = "ffmpeg"
 section = "admin"
+# Lab Kilit servisini (systemd) etkinleştirir / kaldırır.
+maintainer-scripts = "../packaging/linux/istemci-deb"
 priority = "optional"
 extended-description = """
 Lab Kilit öğrenci bilgisayarları için arka plan istemcisidir.
-Kilit ekranı, uzaktan masaüstü izleme, dosya transferi ve uzaktan komutları destekler.
+Kilit ekranı, uzak masaüstü (izleme ve kontrol), dosya transferi, uzaktan komutları
+ve imzalı sürümlerle uzaktan güncellemeyi destekler.
 """
 assets = [
     ["target/release/lab-istemci", "/usr/bin/lab-istemci", "755"],
     ["../packaging/linux/lab-kilit-autostart.desktop", "/etc/xdg/autostart/lab-kilit.desktop", "644"],
+    ["../packaging/linux/lab-kilit-servis.service", "/lib/systemd/system/lab-kilit-servis.service", "644"],
     ["../packaging/linux/lab-kilit-gonder.desktop", "/usr/share/applications/lab-kilit-gonder.desktop", "644"],
     ["../assets/ikon/lab-kilit-32.png", "/usr/share/icons/hicolor/32x32/apps/lab-kilit.png", "644"],
     ["../assets/ikon/lab-kilit-48.png", "/usr/share/icons/hicolor/48x48/apps/lab-kilit.png", "644"],

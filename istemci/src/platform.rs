@@ -34,6 +34,23 @@ almasına izin vermediği için uzak masaüstü çalışmaz. X11'e geçmek için
 'sudo sh LabKilit-Setup-<sürüm>-amd64.run --x11' çalıştırıp yeniden başlatın \
 (ya da giriş ekranında X11 / Xorg oturumunu seçin).";
 
+/// RGBA piksellerini en fazla `max_width` genişliğe küçültüp JPEG olarak kodlar.
+pub fn encode_jpeg(width: u32, height: u32, rgba: Vec<u8>, max_width: u32, quality: u8) -> Result<Vec<u8>, String> {
+    let img = image::RgbaImage::from_raw(width, height, rgba).ok_or("Beklenmeyen ekran görüntüsü boyutu.")?;
+    let img = if max_width > 0 && width > max_width {
+        let h = ((height as u64 * max_width as u64) / width as u64).max(1) as u32;
+        image::imageops::thumbnail(&img, max_width, h)
+    } else {
+        img
+    };
+    let rgb = image::DynamicImage::ImageRgba8(img).into_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(20, 95))
+        .encode_image(&rgb)
+        .map_err(|e| format!("JPEG hatası: {e}"))?;
+    Ok(out)
+}
+
 /// RGBA piksellerini PNG olarak kodlar.
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
@@ -48,24 +65,31 @@ fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Birincil ekranı PNG olarak yakalar.
-#[cfg(windows)]
+/// Ekranı PNG olarak yakalar (1.6 öncesi yönetim panelleri için).
 pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
+    let (width, height, rgba) = capture_screen_rgba()?;
+    Ok((width, height, encode_png(width, height, &rgba)?))
+}
+
+/// Birincil ekranın RGBA pikselleri (uzaktan kontroldeki mutlak fare konumu da birincil ekrana göredir).
+#[cfg(windows)]
+pub fn capture_screen_rgba() -> Result<(u32, u32, Vec<u8>), String> {
     use screenshots::Screen;
 
-    let screen = Screen::all()
-        .map_err(|e| format!("Ekranlar listelenemedi: {e}"))?
-        .into_iter()
-        .next()
-        .ok_or("Ekran bulunamadı.")?;
+    let mut screens = Screen::all().map_err(|e| format!("Ekranlar listelenemedi: {e}"))?;
+    let i = screens.iter().position(|s| s.display_info.is_primary).unwrap_or(0);
+    if i >= screens.len() {
+        return Err("Ekran bulunamadı.".into());
+    }
+    let screen = screens.swap_remove(i);
     let image = screen.capture().map_err(|e| format!("Ekran görüntüsü yakalanamadı: {e}"))?;
     let (width, height) = (image.width(), image.height());
-    Ok((width, height, encode_png(width, height, image.as_raw())?))
+    Ok((width, height, image.into_raw()))
 }
 
 /// X11 kök penceresinin görüntüsünü alır (Wayland'da çalışmaz).
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
+pub fn capture_screen_rgba() -> Result<(u32, u32, Vec<u8>), String> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ConnectionExt, ImageFormat, ImageOrder};
 
@@ -102,11 +126,11 @@ pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
             }
         }
     }
-    Ok((w as u32, h as u32, encode_png(w as u32, h as u32, &rgba)?))
+    Ok((w as u32, h as u32, rgba))
 }
 
 #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
-pub fn capture_screen_png() -> Result<(u32, u32, Vec<u8>), String> {
+pub fn capture_screen_rgba() -> Result<(u32, u32, Vec<u8>), String> {
     Err("Bu işletim sisteminde uzak masaüstü desteklenmiyor.".into())
 }
 
@@ -115,6 +139,14 @@ fn hidden(prog: &str, args: &[&str]) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = Command::new(prog).args(args).creation_flags(CREATE_NO_WINDOW).spawn();
+}
+
+/// Programı pencere açmadan çalıştırır ve bitmesini bekler; başarılı mı?
+#[cfg(windows)]
+pub fn hidden_status(prog: &str, args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    Command::new(prog).args(args).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(not(windows))]
@@ -341,5 +373,18 @@ pub mod kbhook {
             }
             UnhookWindowsHookEx(hook);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn jpeg_is_scaled_down() {
+        let (w, h) = (400u32, 200u32);
+        let rgba = vec![128u8; (w * h * 4) as usize];
+        let jpeg = super::encode_jpeg(w, h, rgba, 100, 70).unwrap();
+        let img = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((img.width(), img.height()), (100, 50));
+        assert!(super::encode_jpeg(w, h, vec![0; 10], 100, 70).is_err());
     }
 }

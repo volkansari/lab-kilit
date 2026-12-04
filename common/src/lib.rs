@@ -2,6 +2,7 @@
 //! veri modelleri, ağ protokolü, çerçeveleme, şifreleme yardımcıları,
 //! dosya transferi ve sunucu keşfi.
 
+pub mod b64;
 pub mod bell;
 pub mod crypto;
 pub mod discovery;
@@ -10,6 +11,8 @@ pub mod kurulum;
 pub mod models;
 pub mod net;
 pub mod protocol;
+pub mod release;
+pub mod sign;
 pub mod totp;
 pub mod transfer;
 pub mod util;
@@ -26,6 +29,9 @@ pub const CLIENT_FILE_PORT: u16 = 7880;
 pub const SERVER_FILE_PORT: u16 = 7877;
 /// İstemci ajanının yalnızca 127.0.0.1 üzerinde açtığı yerel kontrol portu.
 pub const LOCAL_CTRL_PORT: u16 = 7881;
+/// Öğrenci bilgisayarındaki yönetici yetkili Lab Kilit servisinin yalnızca 127.0.0.1 üzerindeki portu
+/// (uzaktan güncelleme, çevrimdışı mobil kod).
+pub const SERVICE_PORT: u16 = 7882;
 
 /// USB anahtar dosyasının adı (USB belleğin kök dizininde durur).
 pub const USB_KEY_FILE: &str = "lab-kilit.key";

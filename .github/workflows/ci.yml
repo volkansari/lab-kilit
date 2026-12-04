@@ -83,6 +83,13 @@ jobs:
             sh /tmp/kurulum.run --tam --sunucu 10.0.0.5 --grup 10-A --sessiz
             dpkg -s lab-istemci lab-yonetim | grep -E "^(Package|Status|Version|Depends)"
             /usr/bin/lab-istemci --help | head -1
+            # Lab Kilit servisi: systemd birimi paketle gelir; root olarak açılınca gizli klasörünü kurar.
+            test -f /lib/systemd/system/lab-kilit-servis.service
+            /usr/bin/lab-istemci servis & svc=$!
+            sleep 3
+            test "$(stat -c %a /var/lib/lab-kilit)" = 700
+            test -s /var/lib/lab-kilit/kimlik.key
+            kill $svc
             sh /tmp/kurulum.run --kaldir --sessiz
           '
 

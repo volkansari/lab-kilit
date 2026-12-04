@@ -6,7 +6,6 @@ use lab_common::protocol::ToClient;
 
 use crate::state::{lock, SharedRef};
 use crate::widgets::{dialog, resolve, section, status_line, target_picker, Target};
-use crate::win_desktop::DesktopWin;
 
 #[derive(Default)]
 pub struct ControlWin {
@@ -17,7 +16,8 @@ pub struct ControlWin {
     cmd: String,
     confirm_power: Option<PowerAction>,
     msg: Option<(bool, String)>,
-    pub desktop: DesktopWin,
+    /// "Ekranı İzle" ile açılması istenen bilgisayar (uzak masaüstü penceresi uygulamada)
+    pub desktop_request: Option<String>,
 }
 
 impl ControlWin {
@@ -78,8 +78,8 @@ impl ControlWin {
                     }
                 });
                 section(ui, "Uzak Masaüstü", |ui| {
-                    if ui.add_enabled(ids.len() == 1, egui::Button::new("🖥 Ekranı İzle")).clicked() {
-                        self.desktop.open_for(sh, ids[0].clone());
+                    if ui.add_enabled(ids.len() == 1, egui::Button::new("🖥 Uzak Masaüstü")).clicked() {
+                        self.desktop_request = Some(ids[0].clone());
                     }
                     if ids.len() != 1 {
                         ui.weak("Uzak masaüstü için listeden tek bir çevrimiçi bilgisayar seçin.");
@@ -109,6 +109,5 @@ impl ControlWin {
             });
         });
         self.open = open && self.open;
-        self.desktop.show(ctx, sh);
     }
 }
