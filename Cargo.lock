@@ -2197,6 +2197,7 @@ version = "1.4.1"
 dependencies = [
  "chrono",
  "eframe",
+ "image 0.25.10",
  "lab-common",
  "png 0.17.16",
  "rfd",

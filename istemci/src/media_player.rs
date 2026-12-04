@@ -445,6 +445,8 @@ mod tests {
     fn video_frames_via_ffmpeg() {
         let ok = Command::new(ffmpeg_path()).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
         if !ok.is_ok_and(|s| s.success()) {
+            // CI ffmpeg kurar ve bunu ayarlar: test sessizce atlanmasın.
+            assert!(std::env::var_os("LABKILIT_REQUIRE_FFMPEG").is_none(), "ffmpeg bulunamadı");
             eprintln!("ffmpeg yok, video testi atlandı");
             return;
         }
