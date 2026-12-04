@@ -24,7 +24,7 @@ jobs:
             libasound2-dev libgtk-3-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libwayland-dev ffmpeg
-      - run: cargo test --workspace
+      - run: bash .github/hata-notu.sh "Rust test (Linux)" cargo test --workspace
         env:
           LABKILIT_REQUIRE_FFMPEG: "1"
 
@@ -36,9 +36,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-pc-windows-msvc
-      - run: cargo check --workspace --all-targets
+      - run: bash .github/hata-notu.sh "Windows x64" cargo check --workspace --all-targets
+        shell: bash
       - name: 32 bit (x86)
-        run: cargo check --workspace --target i686-pc-windows-msvc
+        shell: bash
+        run: bash .github/hata-notu.sh "Windows x86" cargo check --workspace --target i686-pc-windows-msvc
 
   rust-linux-i386:
     name: Rust check (Linux i386, 32 bit)
@@ -47,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       # 32 bit Debian kapsayıcısında derleme denetimi (JS eylemleri 32 bit kapsayıcıda çalışmaz).
       - run: |
-          docker run --rm -v "$PWD":/src -w /src i386/debian:bookworm linux32 bash -euxc '
+          bash .github/hata-notu.sh "Linux i386" docker run --rm -v "$PWD":/src -w /src i386/debian:bookworm linux32 bash -euxc '
             apt-get update
             apt-get install -y --no-install-recommends build-essential pkg-config cmake curl ca-certificates \
               libasound2-dev libgtk-3-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libwayland-dev
@@ -65,7 +67,7 @@ jobs:
       # Pardus 23.x Debian 12 tabanlıdır (glibc 2.36). Yayındaki *-pardus23-* dosyalarıyla aynı ortam.
       - name: Build and test in Debian 12 container, then install the setup
         run: |
-          docker run --rm -v "$PWD":/src -w /src debian:bookworm bash -euxc '
+          bash .github/hata-notu.sh "Pardus 23" docker run --rm -v "$PWD":/src -w /src debian:bookworm bash -euxc '
             apt-get update
             apt-get install -y --no-install-recommends build-essential pkg-config cmake curl ca-certificates \
               libasound2-dev libgtk-3-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libwayland-dev ffmpeg
