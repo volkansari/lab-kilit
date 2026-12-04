@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Kilit — Okul bilgisayar laboratuvarı kilit ve yönetim sistemi</title>
+<meta name="description" content="Lab Kilit; okul bilgisayar laboratuvarlarını ve akıllı tahtaları tek ekrandan kilitleyen, izleyen ve yöneten ücretsiz, açık kaynak bir sistemdir. Windows, Pardus, Debian ve Ubuntu destekler.">
+<meta name="theme-color" content="#13325f">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Lab Kilit — Bilgisayar laboratuvarı kilit ve yönetim sistemi">
+<meta property="og:description" content="Laboratuvarı tek tıkla kilitleyin, öğrenci ekranlarını canlı izleyin, kilidi telefondaki 5 haneli kodla açın. Ücretsiz ve açık kaynak.">
+<meta property="og:image" content="https://volkansari.github.io/lab-kilit/img/lab-kilit-512.png">
+<link rel="icon" href="img/lab-kilit-64.png" type="image/png">
+<link rel="apple-touch-icon" href="img/lab-kilit-256.png">
+<style>
+  :root {
+    --navy: #13325f;
+    --navy-2: #1c4178;
+    --navy-3: #0c2445;
+    --gold: #f5c542;
+    --ink: #14213a;
+    --muted: #55627a;
+    --line: #e2e7ef;
+    --bg: #f6f8fb;
+    --card: #ffffff;
+    --green: #2e9d57;
+    --red: #c9353f;
+    --radius: 14px;
+    --max: 1120px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body {
+    margin: 0;
+    font-family: "Ubuntu", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.6;
+    -webkit-text-size-adjust: 100%;
+  }
+  img { max-width: 100%; display: block; }
+  a { color: var(--navy-2); }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 20px; }
+
+  /* Üst menü */
+  header.nav {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(19, 50, 95, .96);
+    backdrop-filter: blur(8px);
+    color: #fff;
+  }
+  .nav .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.1rem; }
+  .brand img { width: 34px; height: 34px; border-radius: 8px; }
+  .nav nav { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+  .nav nav a { color: #dbe5f5; text-decoration: none; padding: 8px 12px; border-radius: 8px; font-size: .95rem; }
+  .nav nav a:hover { background: rgba(255,255,255,.1); color: #fff; }
+  .nav nav a.cta { background: var(--gold); color: var(--navy-3); font-weight: 700; }
+  .menu-btn { display: none; margin-left: auto; background: none; border: 0; color: #fff; font-size: 1.6rem; padding: 6px 10px; cursor: pointer; }
+  @media (max-width: 820px) {
+    .menu-btn { display: block; }
+    .nav nav {
+      display: none; position: absolute; top: 60px; left: 0; right: 0;
+      flex-direction: column; align-items: stretch; gap: 0;
+      background: var(--navy); padding: 8px 12px 14px; box-shadow: 0 10px 20px rgba(0,0,0,.2);
+    }
+    .nav nav.open { display: flex; }
+    .nav nav a { padding: 12px; font-size: 1rem; }
+    .nav nav a.cta { text-align: center; margin-top: 6px; }
+  }
+
+  /* Giriş */
+  .hero {
+    position: relative; overflow: hidden;
+    background: radial-gradient(circle at 85% 15%, var(--navy-2) 0 18%, transparent 18.2%),
+                radial-gradient(circle at 5% 95%, var(--navy-2) 0 22%, transparent 22.2%),
+                var(--navy);
+    color: #fff;
+    padding: 72px 0 84px;
+  }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
+  .hero h1 { font-size: clamp(2rem, 4.6vw, 3.1rem); line-height: 1.15; margin: 0 0 16px; letter-spacing: -.01em; }
+  .hero h1 em { color: var(--gold); font-style: normal; }
+  .hero p.lead { font-size: 1.15rem; color: #d3def0; margin: 0 0 28px; max-width: 34em; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 13px 22px; border-radius: 10px; font-weight: 700; text-decoration: none; font-size: 1rem;
+    border: 2px solid transparent;
+  }
+  .btn.primary { background: var(--gold); color: var(--navy-3); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { border-color: rgba(255,255,255,.45); color: #fff; }
+  .btn.ghost:hover { background: rgba(255,255,255,.08); }
+  .hero .meta { margin-top: 22px; font-size: .92rem; color: #aebfd9; }
+  .hero .meta b { color: #fff; }
+  .shot {
+    border-radius: 12px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.08);
+    background: #0b1e3a;
+  }
+  .shot .bar { display: flex; gap: 6px; padding: 9px 12px; background: #0b1e3a; }
+  .shot .bar i { width: 10px; height: 10px; border-radius: 50%; background: #3b557d; }
+  .hero-shots { position: relative; }
+  .hero-shots .back { transform: rotate(-2deg); }
+  .hero-shots .front { position: absolute; width: 62%; right: -18px; bottom: -40px; transform: rotate(3deg); }
+  @media (max-width: 900px) {
+    .hero { padding: 48px 0 64px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 40px; }
+    .hero-shots .front { right: -6px; bottom: -28px; }
+  }
+
+  /* Bölümler */
+  section { padding: 72px 0; }
+  section.alt { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .eyebrow { color: var(--navy-2); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .8rem; margin: 0 0 6px; }
+  h2 { font-size: clamp(1.6rem, 3.2vw, 2.2rem); line-height: 1.2; margin: 0 0 12px; }
+  .sub { color: var(--muted); max-width: 44em; margin: 0 0 36px; font-size: 1.05rem; }
+
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 22px; transition: transform .15s, box-shadow .15s;
+  }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(19,50,95,.08); }
+  .card .ico {
+    width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+    background: #eaf0fa; font-size: 1.45rem; margin-bottom: 12px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 1.08rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .96rem; }
+  .card.new { border-color: #f1d679; }
+  .tag { display: inline-block; font-size: .72rem; font-weight: 700; color: #7a5a00; background: #fff3c4; padding: 1px 8px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; }
+
+  /* Adımlar */
+  .steps { display: grid; gap: 18px; grid-template-columns: repeat(3, 1fr); counter-reset: s; }
+  .step { position: relative; padding: 24px 22px 22px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  .step::before {
+    counter-increment: s; content: counter(s);
+    display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+    background: var(--navy); color: var(--gold); font-weight: 800; margin-bottom: 12px;
+  }
+  .step h3 { margin: 0 0 6px; font-size: 1.08rem; }
+  .step p { margin: 0; color: var(--muted); font-size: .96rem; }
+  @media (max-width: 820px) { .steps { grid-template-columns: 1fr; } }
+
+  /* Mobil uygulama bölümü */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 32px; } }
+  .phone {
+    width: 260px; max-width: 80%; margin: 0 auto; aspect-ratio: 9 / 18.5;
+    border-radius: 36px; background: #0b1e3a; padding: 12px;
+    box-shadow: 0 24px 50px rgba(19,50,95,.3);
+  }
+  .phone .screen {
+    height: 100%; border-radius: 26px; background: linear-gradient(180deg, #f8fafd, #e9eff8);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 20px;
+  }
+  .phone .who { color: var(--muted); font-size: .9rem; }
+  .phone .code { font-size: 2.6rem; font-weight: 800; letter-spacing: .18em; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .phone .ring { width: 64px; height: 64px; }
+  .phone .ring circle { fill: none; stroke-width: 6; }
+  .phone .ring .bg { stroke: #d5deec; }
+  .phone .ring .fg { stroke: var(--navy-2); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+  .phone .left { font-size: .85rem; color: var(--muted); }
+  ul.check { list-style: none; padding: 0; margin: 0; }
+  ul.check li { padding-left: 30px; position: relative; margin: 10px 0; }
+  ul.check li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--green); font-weight: 800; }
+
+  /* Ekran görüntüleri */
+  .gallery { display: grid; gap: 18px; grid-template-columns: repeat(2, 1fr); }
+  .gallery figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .gallery figure img { width: 100%; cursor: zoom-in; }
+  .gallery figcaption { padding: 12px 16px; font-size: .94rem; color: var(--muted); border-top: 1px solid var(--line); }
+  @media (max-width: 720px) { .gallery { grid-template-columns: 1fr; } }
+  .lightbox { position: fixed; inset: 0; background: rgba(5,12,25,.88); display: none; place-items: center; z-index: 50; padding: 16px; cursor: zoom-out; }
+  .lightbox.open { display: grid; }
+  .lightbox img { max-height: 92vh; border-radius: 8px; }
+
+  /* İndirme */
+  .dl { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .dl .card h3 { display: flex; align-items: center; gap: 8px; }
+  .dl .links { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .dl .links a {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 9px 12px; border-radius: 9px; background: #eef3fb; text-decoration: none; color: var(--navy); font-weight: 600; font-size: .93rem;
+  }
+  .dl .links a:hover { background: #e1eaf8; }
+  .dl .links a small { color: var(--muted); font-weight: 500; }
+  .note { font-size: .9rem; color: var(--muted); margin-top: 18px; }
+
+  /* SSS */
+  .faq { max-width: 820px; }
+  .faq details { background: #fff; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; }
+  .faq summary { cursor: pointer; padding: 16px 18px; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; color: var(--navy-2); font-size: 1.3rem; line-height: 1; }
+  .faq details[open] summary::after { content: "–"; }
+  .faq details p { margin: 0; padding: 0 18px 16px; color: var(--muted); }
+
+  footer { background: var(--navy-3); color: #9fb1cc; padding: 36px 0; font-size: .93rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; }
+  footer a { color: #dbe5f5; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .card { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="img/lab-kilit-64.png" alt="">Lab Kilit</a>
+    <button class="menu-btn" aria-label="Menü" aria-expanded="false" aria-controls="menu">☰</button>
+    <nav id="menu">
+      <a href="#ozellikler">Özellikler</a>
+      <a href="#nasil">Nasıl çalışır</a>
+      <a href="#mobil">Mobil uygulama</a>
+      <a href="#ekranlar">Ekranlar</a>
+      <a href="#sss">SSS</a>
+      <a href="https://github.com/volkansari/lab-kilit">GitHub</a>
+      <a class="cta" href="#indir">İndir</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Bilgisayar laboratuvarınızı <em>tek ekrandan</em> yönetin.</h1>
+      <p class="lead">Lab Kilit; okul bilgisayar laboratuvarlarını ve akıllı tahtaları kilitleyen, öğrenci ekranlarını canlı gösteren ve uzaktan yöneten ücretsiz, açık kaynak bir sistemdir. Kilit, öğretmenin telefonundaki 5 haneli kodla açılır.</p>
+      <div class="btns">
+        <a class="btn primary" href="#indir">⬇ Ücretsiz indir</a>
+        <a class="btn ghost" href="https://github.com/volkansari/lab-kilit">Kaynak kodu</a>
+      </div>
+      <p class="meta">Son sürüm: <b id="ver">—</b> · Windows · Pardus · Debian · Ubuntu · Android · iPhone</p>
+    </div>
+    <div class="hero-shots">
+      <div class="shot back"><div class="bar"><i></i><i></i><i></i></div><img src="img/yonetim-kontrol.png" alt="Lab Kilit yönetim paneli ve Kontrol penceresi" width="1280" height="800"></div>
+      <div class="shot front"><img src="img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı" width="1600" height="900"></div>
+    </div>
+  </div>
+</section>
+
+<section id="ozellikler">
+  <div class="wrap">
+    <p class="eyebrow">Özellikler</p>
+    <h2>Derste ihtiyaç duyduğunuz her şey</h2>
+    <p class="sub">Öğretmen bilgisayarındaki yönetim paneli, aynı ağdaki öğrenci bilgisayarlarını kendiliğinden bulur. Adres yazmanız gerekmez.</p>
+    <div class="grid">
+      <div class="card"><div class="ico">🔒</div><h3>Tek tıkla kilit</h3><p>Tüm laboratuvarı, bir sınıfı ya da seçtiğiniz bilgisayarları kilitleyin. Teneffüste ve açılışta otomatik kilitleme seçenekleri vardır.</p></div>
+      <div class="card new"><div class="ico">🖼</div><h3>Canlı ekran önizlemesi <span class="tag">YENİ</span></h3><p>Her öğrenci bilgisayarının ekranı panelde küçük bir görüntü olarak görünür ve birkaç saniyede bir yenilenir.</p></div>
+      <div class="card new"><div class="ico">🖥</div><h3>Uzak masaüstü <span class="tag">YENİ</span></h3><p>Karta çift tıklayın; öğrenci bilgisayarını fare ve klavyeyle kontrol edin. Türkçe karakterler ve kopyala-yapıştır desteklenir.</p></div>
+      <div class="card"><div class="ico">📱</div><h3>Telefonla açılış</h3><p>Lab Kilit Mobil, her 30 saniyede değişen 5 haneli bir kod üretir. Yönetim bilgisayarına bağlantı olmasa da kod çalışır.</p></div>
+      <div class="card"><div class="ico">🔑</div><h3>USB anahtar</h3><p>Öğretmenin USB belleği bir anahtar olur. Takınca kilit açılır; isterseniz çıkarınca bilgisayar yeniden kilitlenir.</p></div>
+      <div class="card"><div class="ico">📢</div><h3>Dijital pano</h3><p>Kilit ekranında okul adı, saat, ders durumu ve duyurular yer alır. Tam ekran resim ve video gösterisi de oynatılabilir.</p></div>
+      <div class="card"><div class="ico">🔔</div><h3>Ders zili ve sayaç</h3><p>Ders programına göre zil çalar. Ekranın köşesindeki küçük sayaç, dersin bitimine kalan süreyi gösterir.</p></div>
+      <div class="card"><div class="ico">📁</div><h3>Dosya gönderimi</h3><p>Öğrencilere sürükle-bırak ile dosya gönderin, onlardan dosya alın. Google Drive klasörleri öğrenci bilgisayarlarına kendiliğinden gelir.</p></div>
+      <div class="card"><div class="ico">🚫</div><h3>Program engelleme</h3><p>Oyun gibi istenmeyen programlar kapatılır. Kilitliyken Görev Yöneticisi ve kaçış kısayolları engellenir.</p></div>
+      <div class="card"><div class="ico">💬</div><h3>Mesaj ve bildirim</h3><p>Açık bilgisayarlara mesaj ya da bildirim gönderin. "Öğretmen onaylasın" seçeneğiyle kimin okuduğunu görün.</p></div>
+      <div class="card"><div class="ico">⚡</div><h3>Uzaktan komutlar</h3><p>Program veya web sayfası açın, bilgisayarları kapatın, yeniden başlatın ya da oturumu kapatın.</p></div>
+      <div class="card new"><div class="ico">⬆</div><h3>Uzaktan güncelleme <span class="tag">YENİ</span></h3><p>Öğrenci bilgisayarlarını panelden yeni sürüme yükseltin. Yalnızca resmi olarak imzalanmış sürümler kurulur.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="nasil" class="alt">
+  <div class="wrap">
+    <p class="eyebrow">Nasıl çalışır</p>
+    <h2>Üç adımda kurulum</h2>
+    <p class="sub">Sunucu, alan adı ya da internet bağlantısı gerekmez. Her şey okulun kendi ağında çalışır.</p>
+    <div class="steps">
+      <div class="step"><h3>Yönetim panelini kurun</h3><p>Öğretmen bilgisayarında kurulum programını çalıştırıp "Öğretmen / yönetim bilgisayarı" türünü seçin. Okul bilgilerini ve ders saatlerini girin.</p></div>
+      <div class="step"><h3>Öğrenci bilgisayarlarına kurun</h3><p>Aynı programla "Öğrenci bilgisayarı" türünü kurun. Bilgisayarlar paneli ağda kendiliğinden bulur ve listede belirir.</p></div>
+      <div class="step"><h3>Telefonunuza anahtar ekleyin</h3><p>Panelde öğretmen adına bir mobil anahtar oluşturun ve Lab Kilit Mobil uygulamasına bir kez girin. Artık kodla kilit açabilirsiniz.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="mobil">
+  <div class="wrap split">
+    <div>
+      <p class="eyebrow">Lab Kilit Mobil</p>
+      <h2>Kilidin anahtarı öğretmenin cebinde</h2>
+      <p class="sub">Öğretmen bilgisayarın başına gelip telefondaki kodu kilit ekranına yazar. Şifre ezberlemek ya da paylaşmak gerekmez.</p>
+      <ul class="check">
+        <li>Her öğretmenin kendi anahtarı vardır; kilidi kimin açtığı panelde görünür.</li>
+        <li>Uygulama internete bağlanmaz ve hiçbir veri göndermez.</li>
+        <li>Kod 30 saniyede bir değişir; tahmin denemeleri sınırlandırılır.</li>
+        <li>Telefon kaybolursa anahtarı panelden silmeniz yeterli.</li>
+        <li>Android ve iPhone için.</li>
+      </ul>
+    </div>
+    <div class="phone" aria-hidden="true">
+      <div class="screen">
+        <div class="who">Ayşe Öğretmen</div>
+        <div class="code" id="demo-code">48 213</div>
+        <svg class="ring" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="26"/><circle class="fg" id="demo-ring" cx="32" cy="32" r="26" stroke-dasharray="163.4" stroke-dashoffset="0"/></svg>
+        <div class="left"><span id="demo-left">30</span> saniye kaldı</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="ekranlar" class="alt">
+  <div class="wrap">
+    <p class="eyebrow">Ekran görüntüleri</p>
+    <h2>Yakından bakın</h2>
+    <p class="sub">Görüntüyü büyütmek için üzerine dokunun.</p>
+    <div class="gallery">
+      <figure><img loading="lazy" src="img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı" width="1280" height="800"><figcaption>Yönetim paneli: bilgisayar kartları, araç çubuğu ve toplu işlemler.</figcaption></figure>
+      <figure><img loading="lazy" src="img/kilit-ekrani.png" alt="Kilit ekranı" width="1600" height="900"><figcaption>Kilit ekranı: okul adı, saat, ders durumu ve duyurular.</figcaption></figure>
+      <figure><img loading="lazy" src="img/yonetim-kontrol.png" alt="Kontrol penceresi" width="1280" height="800"><figcaption>Kontrol: kilitleme, mesaj, program açma, güç komutları ve olay günlüğü.</figcaption></figure>
+      <figure><img loading="lazy" src="img/bildirim.png" alt="Bildirim penceresi"><figcaption>Öğrenci bilgisayarında açılan bildirim penceresi.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="indir">
+  <div class="wrap">
+    <p class="eyebrow">İndir</p>
+    <h2>Ücretsiz ve açık kaynak</h2>
+    <p class="sub">Tek bir kurulum programı hem yönetim panelini hem öğrenci istemcisini içerir; kurarken bilgisayar türünü (öğretmen, öğrenci ya da ikisi birden) seçersiniz. <span id="dl-ver"></span></p>
+    <div class="dl">
+      <div class="card"><h3>🪟 Windows</h3><p>Kurulum programı, servis ve kısayolları kendisi ayarlar.</p>
+        <div class="links">
+          <a data-asset="-x64.exe" href="https://github.com/volkansari/lab-kilit/releases/latest">64 bit <small>.exe</small></a>
+          <a data-asset="-x86.exe" href="https://github.com/volkansari/lab-kilit/releases/latest">32 bit <small>.exe</small></a>
+        </div></div>
+      <div class="card"><h3>🐧 Pardus · Debian · Ubuntu</h3><p>Grafik kurulum sihirbazı (.run). Öğrenci bilgisayarlarında X11 oturumu önerilir.</p>
+        <div class="links">
+          <a data-asset="-pardus23-amd64.run" href="https://github.com/volkansari/lab-kilit/releases/latest">Pardus 23 / Debian 12 <small>.run</small></a>
+          <a data-asset="re:^LabKilit-Setup-[0-9.]+-amd64\.run$" href="https://github.com/volkansari/lab-kilit/releases/latest">Yeni sürümler, 64 bit <small>.run</small></a>
+          <a data-asset="-i386.run" href="https://github.com/volkansari/lab-kilit/releases/latest">32 bit <small>.run</small></a>
+        </div></div>
+      <div class="card"><h3>📱 Lab Kilit Mobil</h3><p>Öğretmen telefonu için kod üreteci.</p>
+        <div class="links">
+          <a data-asset=".apk" href="https://github.com/volkansari/lab-kilit/releases/latest">Android <small>.apk</small></a>
+          <a data-asset="-unsigned.ipa" href="https://github.com/volkansari/lab-kilit/releases/latest">iPhone <small>.ipa</small></a>
+        </div></div>
+    </div>
+    <p class="note">Tüm dosyalar ve SHA-256 doğrulama listeleri <a href="https://github.com/volkansari/lab-kilit/releases/latest">GitHub sürüm sayfasındadır</a>. iPhone dosyası imzasızdır; Sideloadly veya AltStore gibi bir araçla kendi Apple kimliğinizle kurabilirsiniz. Ayrıntılı kurulum için <a href="https://github.com/volkansari/lab-kilit#kurulum">kurulum rehberine</a> bakın.</p>
+  </div>
+</section>
+
+<section id="sss" class="alt">
+  <div class="wrap">
+    <p class="eyebrow">Sık sorulan sorular</p>
+    <h2>Merak edilenler</h2>
+    <div class="faq">
+      <details><summary>Lab Kilit ücretli mi?</summary><p>Hayır. Lab Kilit MIT lisansıyla dağıtılan açık kaynak bir yazılımdır. Okulunuzda istediğiniz kadar bilgisayara ücretsiz kurabilirsiniz.</p></details>
+      <details><summary>İnternet bağlantısı gerekiyor mu?</summary><p>Hayır. Yönetim paneli ile öğrenci bilgisayarları okulun yerel ağında haberleşir. İnternet yalnızca güncellemeleri indirmek ve isteğe bağlı Google Drive paylaşımı için kullanılır.</p></details>
+      <details><summary>Hangi işletim sistemlerini destekliyor?</summary><p>Windows (64 ve 32 bit), Pardus, Debian ve Ubuntu (64 ve 32 bit). Pardus 23 ve Debian 12 için ayrı bir paket vardır. Linux'ta uzak masaüstü ve ekran önizlemesi için X11 oturumu gerekir; Wayland desteklenmez.</p></details>
+      <details><summary>Yönetim bilgisayarı kapalıyken kilit nasıl açılır?</summary><p>Öğrenci bilgisayarı, telefondaki 5 haneli kodu ve USB anahtarı kendi başına doğrulayabilir. Mobil kod anahtarları öğrenci bilgisayarında yalnızca yönetici yetkili Lab Kilit servisinin okuyabildiği bir yerde saklanır.</p></details>
+      <details><summary>Öğrenciler kilidi atlatabilir mi?</summary><p>Kilit ekranı tam ekran ve her zaman üsttedir. Windows'ta Görev Yöneticisi ve Alt+Tab, Win tuşu gibi kısayollar engellenir. Kilit ekranı kapatılırsa iki saniye içinde yeniden açılır. Yine de hiçbir yazılım kilidi kesin güvence değildir; öğrenci hesaplarının yönetici yetkisi olmamalıdır.</p></details>
+      <details><summary>Akıllı tahtalarda kullanılabilir mi?</summary><p>Evet. Windows ya da Linux (Pardus gibi) çalışan tahtalara istemci kurulabilir. Kilit ekranı dokunmatik ekranla kullanılabilir; resim ve video gösterisiyle dijital pano olarak da çalışır.</p></details>
+      <details><summary>Bir sorun bildirmek ya da katkıda bulunmak istiyorum.</summary><p>GitHub sayfasındaki <a href="https://github.com/volkansari/lab-kilit/issues">Issues</a> bölümünden hata bildirebilir, öneride bulunabilirsiniz.</p></details>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 Lab Kilit · MIT lisansı</div>
+    <div><a href="https://github.com/volkansari/lab-kilit">GitHub</a> · <a href="https://github.com/volkansari/lab-kilit/releases">Sürümler</a> · <a href="https://github.com/volkansari/lab-kilit#readme">Belgeler</a></div>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Büyük görüntü"><img alt=""></div>
+
+<script>
+  // Mobil menü
+  const btn = document.querySelector('.menu-btn');
+  const menu = document.getElementById('menu');
+  btn.addEventListener('click', () => {
+    const open = menu.classList.toggle('open');
+    btn.setAttribute('aria-expanded', open);
+  });
+  menu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => {
+    menu.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+  }));
+
+  // Ekran görüntülerini büyütme
+  const lb = document.getElementById('lightbox');
+  document.querySelectorAll('.gallery img').forEach(img => img.addEventListener('click', () => {
+    lb.querySelector('img').src = img.src;
+    lb.querySelector('img').alt = img.alt;
+    lb.classList.add('open');
+  }));
+  lb.addEventListener('click', () => lb.classList.remove('open'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('open'); });
+
+  // Telefon görselindeki örnek kod (gerçek bir anahtar değildir)
+  const code = document.getElementById('demo-code');
+  const ring = document.getElementById('demo-ring');
+  const left = document.getElementById('demo-left');
+  function tick() {
+    const now = Date.now() / 1000;
+    const rest = 30 - (now % 30);
+    const step = Math.floor(now / 30);
+    const n = String((step * 7919 + 12345) % 100000).padStart(5, '0');
+    code.textContent = n.slice(0, 2) + ' ' + n.slice(2);
+    left.textContent = Math.ceil(rest);
+    ring.setAttribute('stroke-dashoffset', (163.4 * (1 - rest / 30)).toFixed(1));
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // Son sürümün dosyalarına doğrudan bağlantı (GitHub'a ulaşılamazsa sürüm sayfası kalır)
+  fetch('https://api.github.com/repos/volkansari/lab-kilit/releases/latest')
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(rel => {
+      const v = rel.tag_name.replace(/^v/, '');
+      document.getElementById('ver').textContent = v;
+      document.getElementById('dl-ver').textContent = 'Son sürüm: ' + v + '.';
+      document.querySelectorAll('[data-asset]').forEach(a => {
+        const key = a.dataset.asset;
+        const match = key.startsWith('re:')
+          ? (n => new RegExp(key.slice(3)).test(n))
+          : (n => n.startsWith('LabKilit') && n.endsWith(key));
+        const asset = rel.assets.find(x => match(x.name));
+        if (asset) {
+          a.href = asset.browser_download_url;
+          a.title = asset.name;
+        }
+      });
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>
