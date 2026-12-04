@@ -49,6 +49,7 @@ struct GhAsset {
     size: u64,
 }
 
+#[allow(unused_imports)]
 pub use lab_common::release::{is_newer, parse_version, sum_for};
 
 /// Bu bilgisayar için indirilecek dosyalar ve doğrulama listesi.
@@ -495,10 +496,10 @@ impl UpdateWin {
                     if can_install {
                         ui.weak(if cfg!(windows) {
                             "Kurulum yönetici onayı ister. Onaylayınca panel kapanır, kurulum bitince \
-                             yeniden açılır. Öğrenci bilgisayarlarını sonra araç çubuğundaki "⬆ Güncelle" ile güncelleyin."
+                             yeniden açılır. Öğrenci bilgisayarlarını sonra araç çubuğundaki ⬆ Güncelle düğmesiyle güncelleyin."
                         } else {
                             "Paketler yönetici parolasıyla (pkexec) kurulur ve panel yeniden açılır. \
-                             Öğrenci bilgisayarlarını sonra araç çubuğundaki "⬆ Güncelle" ile güncelleyin."
+                             Öğrenci bilgisayarlarını sonra araç çubuğundaki ⬆ Güncelle düğmesiyle güncelleyin."
                         });
                     } else {
                         ui.weak("Bu panel bir kurulum programıyla kurulmamış. Yeni sürümü sürüm sayfasından indirin.");

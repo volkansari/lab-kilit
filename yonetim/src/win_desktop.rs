@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, pos2, vec2, Color32, Event, Key, PointerButton, Rect, RichText, Sense, TextureHandle, TextureOptions};
+use eframe::egui::{self, pos2, vec2, Color32, Event, Key, PointerButton, Rect, Sense, TextureHandle, TextureOptions};
 use lab_common::protocol::{MouseButton, RemoteInput, ToClient};
 
 use crate::state::{lock, ScreenImage, SharedRef};
@@ -228,7 +228,7 @@ impl DesktopWin {
                         egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true },
                     )
                 });
-                ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0, Color32::from_rgb(40, 110, 220)), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.0_f32, Color32::from_rgb(40, 110, 220)), egui::StrokeKind::Outside);
             }
             let norm = |p: egui::Pos2| {
                 let v = (p - rect.min) / rect.size();

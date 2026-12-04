@@ -5,6 +5,7 @@
 title=$1
 shift
 set -o pipefail
+export CARGO_TERM_COLOR=never
 if "$@" 2>&1 | tee ci.log; then
     exit 0
 fi

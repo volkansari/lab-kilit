@@ -75,7 +75,7 @@ pub fn call(req: &SvcReq) -> Result<SvcResp, String> {
 
 /// Güncelleme ister; ara durumlar `progress` ile bildirilir. Dönen: (başarılı, mesaj, ajan yeniden başlamalı)
 pub fn update(server: &str, secret: &str, version: &str, mut progress: impl FnMut(&str)) -> (bool, String, bool) {
-    let run = || -> Result<(bool, String, bool), String> {
+    let mut run = || -> Result<(bool, String, bool), String> {
         let mut s = connect_service(Duration::from_secs(600))?;
         let req = SvcReq::Update { server: server.into(), secret: secret.into(), version: version.into() };
         write_frame(&mut s, &req).map_err(|e| e.to_string())?;
