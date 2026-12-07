@@ -17,6 +17,9 @@ pub struct DriveWin {
     new_teacher: String,
     folder_link: String,
     folder_group: String,
+    class_group: String,
+    class_email: String,
+    class_folder: String,
     msg: Option<(bool, String)>,
 }
 
@@ -57,6 +60,7 @@ impl DriveWin {
                     self.teachers_section(ui, sh, &cfg);
                     self.sync_section(ui, sh, &cfg, &status);
                 }
+                self.class_section(ui, sh, &cfg, &groups);
             });
             ui.separator();
             if let Some(b) = &status.busy {
@@ -143,7 +147,7 @@ impl DriveWin {
             s.save();
         }
         drive::run_job(sh, "Google girişi bekleniyor (tarayıcıyı kontrol edin)…", move |sh| {
-            let (refresh, got_email, name) = drive::authorize(sh, &id, &secret, &email)?;
+            let (refresh, got_email, name) = drive::authorize(sh, &id, &secret, &email, drive::SCOPE)?;
             {
                 let mut s = lock(sh);
                 s.data.drive.refresh_token = refresh;
@@ -193,6 +197,36 @@ impl DriveWin {
                     ui.end_row();
                 }
             });
+            // Drive'dan silinip yalnızca sunucuda duran dosyalar: öğrencilere gitmeye devam eder, buradan kaldırılır.
+            let mut remove_copy = None;
+            for f in &cfg.folders {
+                let kept: Vec<_> = f.files.iter().filter(|e| e.kept).collect();
+                if kept.is_empty() {
+                    continue;
+                }
+                egui::CollapsingHeader::new(format!("🗄 {}: yalnızca sunucuda {} dosya", f.name, kept.len()))
+                    .id_salt(("drive_kept", &f.id))
+                    .show(ui, |ui| {
+                        for e in kept {
+                            ui.horizontal(|ui| {
+                                ui.label(&e.name);
+                                ui.weak(lab_common::util::human_size(e.size));
+                                if ui
+                                    .small_button("🗑 Kaldır")
+                                    .on_hover_text("Sunucudan ve öğrenci bilgisayarlarından kaldırır (Drive'da zaten yok)")
+                                    .clicked()
+                                {
+                                    remove_copy = Some((f.id.clone(), e.name.clone()));
+                                }
+                            });
+                        }
+                    });
+            }
+            if let Some((folder, name)) = remove_copy {
+                if drive::remove_server_copy(sh, &folder, &name) {
+                    self.msg = Some((true, format!("\"{name}\" kaldırıldı.")));
+                }
+            }
             if let Some(id) = remove {
                 let mut s = lock(sh);
                 s.data.drive.folders.retain(|f| f.id != id);
@@ -320,6 +354,24 @@ impl DriveWin {
             if !enabled {
                 ui.colored_label(Color32::from_rgb(190, 110, 20), "Eşitleme kapalıyken öğrenci bilgisayarlarındaki Drive dosyaları kaldırılır.");
             }
+            let mut del = cfg.delete_after_download;
+            if ui.checkbox(&mut del, "Dosya sunucuya indirilince Drive'dan sil").changed() {
+                let mut s = lock(sh);
+                s.data.drive.delete_after_download = del;
+                s.save();
+                if del {
+                    s.drive_status.sync_now = true;
+                }
+                self.msg = Some((true, if del { "Açıldı: indirilen dosyalar Drive'dan silinecek." } else { "Kapatıldı: dosyalar Drive'da kalacak." }.into()));
+            }
+            if del {
+                ui.weak(
+                    "Dosyalar Drive'da çöp kutusuna taşınır (30 gün içinde geri alınabilir). Dosya bir öğretmene aitse \
+                     çöpe atılamaz; sınıf klasöründen çıkarılır. Sunucudaki kopya öğrencilere gitmeye devam eder; \
+                     kaldırmak için yukarıdaki \"yalnızca sunucuda\" listesini kullanın. Açıldığında klasörlerde \
+                     zaten bulunan dosyalar da silinir.",
+                );
+            }
             ui.horizontal(|ui| {
                 if ui.add_enabled(enabled, egui::Button::new("🔄 Şimdi eşitle")).clicked() {
                     lock(sh).drive_status.sync_now = true;
@@ -333,6 +385,93 @@ impl DriveWin {
             if let Some(e) = &status.sync_error {
                 ui.colored_label(Color32::from_rgb(190, 40, 40), format!("Son eşitlemede hata:\n{e}"));
             }
+        });
+    }
+
+    /// Sınıf (grup) Google hesapları: o gruptaki bilgisayarlar Drive klasörünü doğrudan eşitler.
+    fn class_section(&mut self, ui: &mut egui::Ui, sh: &SharedRef, cfg: &drive::DriveConfig, groups: &[String]) {
+        section(ui, "5. Sınıf hesapları (sunucusuz doğrudan eşitleme)", |ui| {
+            ui.weak(
+                "İstenirse her sınıf (grup) kendi Google hesabıyla bağlanır. O gruptaki bilgisayarların Lab Kilit servisi \
+                 klasörü yönetim bilgisayarına gerek kalmadan doğrudan Drive'dan eşitler; yönetim kapalıyken de çalışır. \
+                 Hesaba yalnızca okuma izni verilir. Yetki öğrenci bilgisayarına şifreli gider ve yalnızca servisin \
+                 okuyabildiği klasörde saklanır. Yönetim üzerinden gelen dosyalar da gelmeye devam eder.",
+            );
+            if cfg.client_id.trim().is_empty() || cfg.client_secret.trim().is_empty() {
+                ui.colored_label(Color32::from_rgb(190, 110, 20), "Önce 1. bölümde OAuth istemci kimliğini ve gizli anahtarı girin.");
+                return;
+            }
+            let mut remove = None;
+            if !cfg.class_accounts.is_empty() {
+                egui::Grid::new("drive_class_accounts").striped(true).num_columns(4).min_col_width(80.0).show(ui, |ui| {
+                    for h in ["Grup", "Hesap", "Klasör", ""] {
+                        ui.label(RichText::new(h).strong());
+                    }
+                    ui.end_row();
+                    for a in &cfg.class_accounts {
+                        ui.label(&a.group);
+                        ui.label(&a.email);
+                        ui.label(&a.folder_name);
+                        ui.horizontal(|ui| {
+                            if ui.small_button("🌐 Aç").clicked() {
+                                drive::open_url(&drive::folder_url(&a.folder_id));
+                            }
+                            if ui
+                                .small_button("✖ Kaldır")
+                                .on_hover_text("Bilgisayarlardaki servisler hesabı ve doğrudan eşitlenen dosyaları siler")
+                                .clicked()
+                            {
+                                remove = Some(a.group.clone());
+                            }
+                        });
+                        ui.end_row();
+                    }
+                });
+            }
+            if let Some(g) = remove {
+                drive::disconnect_class(sh, &g);
+                self.msg = Some((true, format!("{g}: sınıf hesabı kaldırıldı.")));
+            }
+            ui.add_space(6.0);
+            if groups.is_empty() {
+                ui.weak("Sınıf hesabı eklemek için önce Ayarlar → Gruplar bölümünden grup oluşturun.");
+                return;
+            }
+            if self.class_group.is_empty() || !groups.contains(&self.class_group) {
+                self.class_group = groups[0].clone();
+            }
+            egui::Grid::new("drive_class_new").num_columns(2).show(ui, |ui| {
+                ui.label("Grup:");
+                egui::ComboBox::from_id_salt("drive_class_group").selected_text(self.class_group.as_str()).show_ui(ui, |ui| {
+                    for g in groups {
+                        ui.selectable_value(&mut self.class_group, g.clone(), g);
+                    }
+                });
+                ui.end_row();
+                ui.label("Sınıfın Google hesabı:");
+                ui.add(egui::TextEdit::singleline(&mut self.class_email).hint_text("ornek.sinif@gmail.com").desired_width(300.0));
+                ui.end_row();
+                ui.label("Eşitlenecek klasör:");
+                ui.add(egui::TextEdit::singleline(&mut self.class_folder).hint_text("Bu hesaptaki Drive klasör bağlantısı").desired_width(300.0));
+                ui.end_row();
+            });
+            let exists = cfg.class_accounts.iter().any(|a| a.group == self.class_group);
+            let label = if exists { "🔗 Hesabı değiştir (Google ile bağlan)" } else { "🔗 Google ile bağlan" };
+            if ui.button(label).clicked() {
+                if drive::parse_folder_id(&self.class_folder).is_none() {
+                    self.msg = Some((false, "Geçerli bir Drive klasör bağlantısı girin.".into()));
+                } else {
+                    let (group, email, folder) = (self.class_group.clone(), self.class_email.trim().to_string(), self.class_folder.clone());
+                    self.class_folder.clear();
+                    drive::run_job(sh, "Sınıf hesabı bağlanıyor (tarayıcıda giriş yapın)…", move |sh| {
+                        drive::connect_class(sh, &group, &email, &folder)
+                    });
+                }
+            }
+            ui.weak(
+                "Tarayıcıda sınıfın hesabıyla giriş yapıp izin verin. Bu hesabın OAuth izin ekranındaki test kullanıcılarına \
+                 eklenmesi ya da uygulamanın \"Üretimde\" olması gerekir.",
+            );
         });
     }
 }

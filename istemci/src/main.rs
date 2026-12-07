@@ -21,7 +21,10 @@ mod otomatik_giris;
 mod platform;
 mod popup;
 mod servis;
+mod servis_drive;
 mod transfer_ui;
+#[cfg(windows)]
+mod tray;
 
 const HELP: &str = "Lab Kilit İstemci
 
@@ -33,7 +36,7 @@ Kullanım:
   lab-istemci kur                     oturum açılışında otomatik başlat
   lab-istemci kaldir                  otomatik başlatmayı kaldır
   lab-istemci servis                  Lab Kilit servisi (yönetici yetkisiyle; kurulum ayarlar)
-  lab-istemci anahtar-yukle <dosya>   kurulum paketindeki anahtarlar.json'u servise aktarır (yönetici)
+  lab-istemci anahtar-yukle <dosya>   kurulum paketindeki anahtarlar.lkp'u servise aktarır (yönetici)
   lab-istemci panel-sifirla           sabitlenmiş yönetim paneli anahtarını siler (panel taşındıysa)
   lab-istemci otomatik-giris-kur <kullanıcı>  Windows şifre sormadan bu hesapla açılsın (yönetici;
                                       şifre LABKILIT_OTOMATIK_GIRIS_SIFRE ortam değişkeninden)

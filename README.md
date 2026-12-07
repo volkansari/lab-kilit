@@ -89,10 +89,10 @@ iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 ### Yönetim panelinden öğrenci kurulum paketi
 
 Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar:
-`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.json`, `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
+`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.lkp` (şifreli), `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
 Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca Lab Kilit servisini, güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler. Linux'ta `sudo sh kur.sh` Lab Kilit servisini de kurar.
 
-**Anahtarlar pakette.** `anahtarlar.json` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır.
+**Anahtarlar pakette.** `anahtarlar.lkp` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır. Dosya şifrelidir: bilgisayarda ya da tahtada açılınca içindeki anahtarlar okunmaz. Şifre programın içinde olduğundan bu, kaynak kodu inceleyen kararlı birine karşı tam koruma değildir; paketi yine de öğrencilerin erişemeyeceği yerde saklayın. Eski panellerin ürettiği düz `anahtarlar.json` dosyaları da kabul edilir.
 
 > ⚠ Anahtarlar eklenmiş paket, tüm öğretmenlerin mobil anahtarlarını içerir. Paketi (USB bellek, paylaşım klasörü) öğrencilerin erişemeyeceği bir yerde saklayın.
 
@@ -214,6 +214,15 @@ Yönetim paneli açılışta GitHub'daki son sürümü denetler. Yeni sürüm va
 - Açılıştaki denetim güncelleme penceresindeki kutuyla kapatılabilir.
 - Öğrenci bilgisayarları panel güncellendikten sonra **⬆ Güncelle** penceresinden güncellenir (aşağıda).
 
+### Öğrenci bilgisayarlarından uzaktan kaldırma
+Ana ekranda bilgisayarları seçip **🗑 Programı Kaldır**'a basın ve onaylayın.
+- Her bilgisayara, o bilgisayarın Lab Kilit servisine ve o ana bağlı, panelin anahtarıyla imzalı bir komut gider. Servis yalnızca sabitlediği panelin imzasını kabul eder; komut 10 dakika sonra geçersizdir. Bu yüzden ağdaki sahte bir "yönetim" bilgisayarları kaldıramaz.
+- Windows'ta kurulum programıyla kurulduysa onun kaldırıcısı çalışır (Programlar listesinden de silinir). Panelin kurulum paketiyle (`kur.bat`) kurulduysa `kaldir.bat` adımları uygulanır. Linux'ta paket (`apt-get purge lab-istemci`) ya da `kaldir.sh` adımları çalışır.
+- Gerekenler: istemci 1.8.0 veya üstü, Lab Kilit servisi çalışıyor ve bilgisayar çevrimiçi. Yönetim paneli de kurulu olan (öğretmen) bilgisayarlar uzaktan kaldırılmaz.
+
+### Bildirim alanı simgesi (Windows)
+Öğrenci bilgisayarında Lab Kilit, görev çubuğunun sağ altında simge olarak görünür. Üzerine gelince sürüm, yönetim bağlantısı ve grup; sağ tıklayınca **Lab Kilit durumu** ve **Öğretmene dosya gönder** seçenekleri çıkar. Öğrencinin programı kapatabileceği bir "Çıkış" seçeneği yoktur. Windows simgeyi "gizli simgeler" (^) altına koyabilir; her zaman görünmesi için görev çubuğu ayarlarından açılabilir.
+
 ### Öğrenci bilgisayarlarını uzaktan güncelleme
 
 Araç çubuğundaki **⬆ Güncelle** penceresi, öğrenci bilgisayarlarını yönetim panelinin sürümüne getirir. Bilgisayarları önce panel güncellenir, sonra istemciler.
@@ -246,7 +255,7 @@ Servis yalnızca `127.0.0.1:7882` üzerinden istemci ajanına hizmet verir ve ik
 
   Yönetim bilgisayarına ulaşılamazken girilen kodu servis doğrular. Aynı kod bir bilgisayarda bir kez geçer ve dakikada en fazla 5 hatalı deneme kabul edilir.
 
-- **Panel imzası.** Yönetim panelinin de kalıcı bir imza anahtarı vardır (`panel.key`, panelin veri klasöründe). Panel her anahtar paketini imzalar. Servis panelin açık anahtarını sabitler: kurulum paketinden (`anahtarlar.json`), yoksa 1.6'dan yükseltilen bilgisayarlarda ilk imzalı paketten. Sonra yalnızca o panelin imzaladığı paketleri kabul eder; öğrenci servise kendi anahtarını yükleyemez, öğretmen anahtarlarını silemez. USB anahtar özetleri de bu imzalı paketle servise gider ve korumalı klasörde saklanır.
+- **Panel imzası.** Yönetim panelinin de kalıcı bir imza anahtarı vardır (`panel.key`, panelin veri klasöründe). Panel her anahtar paketini imzalar. Servis panelin açık anahtarını sabitler: kurulum paketinden (`anahtarlar.lkp`), yoksa 1.6'dan yükseltilen bilgisayarlarda ilk imzalı paketten. Sonra yalnızca o panelin imzaladığı paketleri kabul eder; öğrenci servise kendi anahtarını yükleyemez, öğretmen anahtarlarını silemez. USB anahtar özetleri de bu imzalı paketle servise gider ve korumalı klasörde saklanır.
 
 Yönetim paneli başka bir bilgisayara taşınırsa `panel.key` dosyasını da taşıyın. Taşınamadıysa öğrenci bilgisayarları yeni panelin paketlerini reddeder: yeni panelden kurulum paketi oluşturup kurun ya da öğrenci bilgisayarında yönetici olarak `lab-istemci panel-sifirla` (Windows: `"C:\Program Files\LabKilit\lab-kilit-servis.exe" panel-sifirla`) çalıştırın.
 
@@ -342,6 +351,10 @@ Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için b
 - **Tüm Sınıflar** klasörü bütün bilgisayarlara, grup klasörleri (ör. `10-A`) yalnızca o gruptaki bilgisayarlara gider.
 - Google Dokümanlar, E-Tablolar ve Slaytlar; `docx`, `xlsx` ve `pptx` olarak gönderilir. Alt klasörler eşitlenmez.
 - Eşitleme tek yönlüdür (Drive → öğrenci). Öğrencinin yerel kopyada yaptığı değişiklik Drive'a gitmez ve bir sonraki eşitlemede yerine Drive'daki sürüm gelir.
+- **İndirilince Drive'dan sil** (☁ Drive → Eşitleme, varsayılan kapalı):
+  - Açıkken dosya yönetim bilgisayarına indirildiği anda Drive'da çöp kutusuna taşınır (30 gün içinde geri alınabilir). Dosya yükleyen öğretmene aitse çöpe atılamaz; sınıf klasöründen çıkarılır.
+  - Sunucudaki kopya öğrencilere gitmeye devam eder ve panelde **yalnızca sunucuda** olarak listelenir. **🗑 Kaldır** ile sunucudan ve öğrenci bilgisayarlarından silinir.
+  - Aynı adla yeni bir dosya yüklenirse sunucudaki eski kopyanın yerini alır.
 
 **Kurulum (yönetim panelinde ☁ Drive)**
 1. Bir Google Cloud projesi hazırlayın (bir kez yapılır):
@@ -354,6 +367,15 @@ Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için b
 4. **Öğretmenler** bölümünden öğretmenlerin Google e-postalarını ekleyin. Öğretmenlere klasörde düzenleyici yetkisi verilir ve Google bilgilendirme e-postası gönderir.
 
 Bağlantıyı kestiğinizde veya eşitlemeyi kapattığınızda öğrenci bilgisayarlarındaki Drive dosyaları kaldırılır.
+
+**Sınıf hesabıyla doğrudan eşitleme (sunucusuz, isteğe bağlı)**
+- ☁ Drive → **5. Sınıf hesapları** bölümünde bir gruba (ör. `10-A`) ayrı bir Google hesabı ve o hesaptaki bir klasör bağlanır. Hesaba yalnızca **okuma** izni verilir.
+- O gruptaki bilgisayarların Lab Kilit servisi yetkiyi panelden şifreli ve panel imzalı alır. Yetki yalnızca servisin okuyabildiği klasörde saklanır; öğrenci hesabı okuyamaz.
+- Servis klasörü Drive'dan kendisi indirir: yönetim bilgisayarı kapalıyken ya da başka bir ağdayken de çalışır. Dosyalar öğrencinin `LabKilit/Drive/<klasör>` klasörüne kopyalanır.
+- Yönetim üzerinden gelen klasörler de gelmeye devam eder. Aynı klasör iki yoldan da geliyorsa dosya bir kez kopyalanır. Farklı klasörlerin adı aynıysa sınıf hesabınınki "(sınıf hesabı)" ekiyle ayrılır.
+- Hesabı **✖ Kaldır** ile kaldırdığınızda bilgisayarlar bir sonraki bağlantıda hesabı ve bu klasörün dosyalarını siler.
+- Servisin indirdiği dosyalar herkesin okuyabildiği, yalnızca servisin yazabildiği bir klasörde durur (Windows: `%ProgramData%\LabKilit\servis\drive`, Linux: `/var/lib/lab-kilit-drive`).
+- "İndirilince Drive'dan sil" seçeneği sınıf hesaplarına uygulanmaz (salt okuma).
 
 ## Ağ mimarisi
 

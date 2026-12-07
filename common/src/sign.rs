@@ -46,6 +46,32 @@ pub fn panel_message(service_eph: &[u8], panel_eph: &[u8], data: &[u8], rev: &st
     m
 }
 
+const UNINSTALL_CONTEXT: &[u8] = b"lab-kilit uzaktan kaldirma v1";
+/// Uzaktan kaldırma komutunun geçerli olduğu süre (saniye, saat farkı dahil).
+pub const UNINSTALL_WINDOW_SECS: i64 = 600;
+
+/// Uzaktan kaldırma komutuna panelin attığı imzanın kapsadığı metin: hedef bilgisayarın servis
+/// kimliği ve zaman. İmza başka bir bilgisayara taşınamaz, kısa süre sonra geçersiz olur.
+pub fn uninstall_message(service_pub: &[u8], unix: i64) -> Vec<u8> {
+    let mut m = UNINSTALL_CONTEXT.to_vec();
+    m.extend_from_slice(&(service_pub.len() as u32).to_be_bytes());
+    m.extend_from_slice(service_pub);
+    m.extend_from_slice(&unix.to_be_bytes());
+    m
+}
+
+/// Servis tarafı: kaldırma komutu sabitlenmiş panelden mi, bu bilgisayar için mi, süresi geçmemiş mi?
+pub fn check_uninstall(panel_pub: Option<&[u8]>, service_pub: &[u8], unix: i64, now: i64, sig: &[u8]) -> Result<(), String> {
+    let pin = panel_pub.ok_or("Bu bilgisayar henüz bir yönetim paneline bağlanmamış (panel anahtarı yok); uzaktan kaldırılamaz.")?;
+    if (now - unix).abs() > UNINSTALL_WINDOW_SECS {
+        return Err("Kaldırma komutunun süresi geçmiş (bilgisayarların saatini kontrol edin).".into());
+    }
+    if !verify_panel(pin, &uninstall_message(service_pub, unix), sig) {
+        return Err("Kaldırma komutu bu bilgisayarın yönetim panelince imzalanmamış; reddedildi.".into());
+    }
+    Ok(())
+}
+
 /// Yönetim panelinin imzasını denetler.
 pub fn verify_panel(panel_pub: &[u8], message: &[u8], sig: &[u8]) -> bool {
     panel_pub.len() == 32 && verify_with(panel_pub, message, sig)
@@ -148,6 +174,23 @@ pub fn open(pending: PendingOffer, panel_pub: &[u8], sealed: &[u8]) -> Result<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uninstall_command_bound_to_panel_pc_and_time() {
+        let panel = Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap();
+        let fake = Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap();
+        let (pc, other_pc) = ([1u8; 32], [2u8; 32]);
+        let now = 1_800_000_000;
+        let sig = panel.sign(&uninstall_message(&pc, now));
+        let pin = panel.public();
+        assert!(check_uninstall(Some(&pin), &pc, now, now + 60, &sig).is_ok());
+        // Sabitlenmiş panel yoksa, başka bilgisayar, süresi geçmiş ya da sahte panel: reddedilir.
+        assert!(check_uninstall(None, &pc, now, now, &sig).is_err());
+        assert!(check_uninstall(Some(&pin), &other_pc, now, now, &sig).is_err());
+        assert!(check_uninstall(Some(&pin), &pc, now, now + UNINSTALL_WINDOW_SECS + 1, &sig).is_err());
+        let fake_sig = fake.sign(&uninstall_message(&pc, now));
+        assert!(check_uninstall(Some(&pin), &pc, now, now, &fake_sig).is_err());
+    }
 
     #[test]
     fn release_signature() {

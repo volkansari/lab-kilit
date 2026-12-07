@@ -60,6 +60,10 @@ pub struct Agent {
     info_sent: Option<ClientInfo>,
     /// Son mobil anahtar teklifi: (paket sürümü, zaman)
     offer_sent: Option<(String, Instant)>,
+    /// Son sınıf Drive hesabı teklifi: (paket sürümü, zaman)
+    drive_offer_sent: Option<(String, Instant)>,
+    /// Servisin doğrudan eşitlediği klasörün son durumu (değişince yerel kopya güncellenir)
+    direct_seen: Option<lab_common::models::DriveFolderSync>,
     updating: bool,
     /// Açılışta kilitlenecekti ama kilidi açacak bir anahtar yoktu: anahtar gelince kilitlenir.
     start_lock_pending: bool,
@@ -71,6 +75,10 @@ struct SvcInfo {
     keys: usize,
     /// Servisin korumalı klasöründeki USB anahtar özetleri
     usb: Vec<String>,
+    /// Servisteki sınıf Drive hesabının sürümü (yoksa boş)
+    drive_rev: String,
+    /// Servisin kalıcı açık anahtarı (uzaktan kaldırma için panele bildirilir)
+    service_pub: Vec<u8>,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -197,6 +205,7 @@ impl Agent {
             service: self.svc.is_some(),
             mobile_keys: self.svc.as_ref().map_or(0, |s| s.keys),
             control_error: crate::input::unavailable(),
+            service_pub: self.svc.as_ref().map(|s| s.service_pub.clone()).unwrap_or_default(),
         }
     }
 
@@ -427,7 +436,9 @@ fn verify_offline(me: AgentRef, code: String) {
 /// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
 fn refresh_service(me: &AgentRef) {
     let st = match servis::call(&SvcReq::Status) {
-        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, .. }) => Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb }),
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, service_pub, .. }) => {
+            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev, service_pub })
+        }
         _ => None,
     };
     {
@@ -440,6 +451,44 @@ fn refresh_service(me: &AgentRef) {
         a.send_info();
     }
     maybe_offer_keys(me);
+    maybe_offer_drive(me);
+}
+
+/// Servisteki sınıf Drive hesabı paneldekinden farklıysa servis panelden şifreli yetkiyi ister.
+/// Panel bu özelliği bilmiyorsa (`drive_rev` yok) teklif gönderilmez.
+fn maybe_offer_drive(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        if !a.panel_v2() {
+            return;
+        }
+        let Some(rev) = a.cfg.bundle.as_ref().and_then(|b| b.drive_rev.clone()) else { return };
+        match &a.svc {
+            Some(s) if s.drive_rev != rev => {}
+            _ => return,
+        }
+        if a.drive_offer_sent.as_ref().is_some_and(|(r, t)| *r == rev && t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        a.drive_offer_sent = Some((rev, Instant::now()));
+    }
+    let me = me.clone();
+    thread::spawn(move || match servis::call(&SvcReq::DriveOffer) {
+        Ok(SvcResp::Offer(offer)) => lock(&me).send(ToServer::DriveOffer(offer)),
+        Ok(SvcResp::Error(e)) | Err(e) => eprintln!("[lab-istemci] Drive teklifi alınamadı: {e}"),
+        Ok(_) => {}
+    });
+}
+
+fn install_drive_account(me: AgentRef, sealed: SealedKeys) {
+    match servis::call(&SvcReq::DriveInstall(sealed)) {
+        Ok(SvcResp::Ok) => {
+            refresh_service(&me);
+            lock(&me).log("☁ Sınıf Drive hesabı servise kaydedildi (doğrudan eşitleme)".to_string());
+        }
+        Ok(SvcResp::Error(e)) | Err(e) => lock(&me).log(format!("☁ Sınıf Drive hesabı servise kaydedilemedi: {e}")),
+        Ok(_) => {}
+    }
 }
 
 /// Servisin mobil anahtarları yönetimdekilerden farklıysa servis, yönetime imzalı bir teklif
@@ -608,6 +657,42 @@ fn spawn_popup(me: &AgentRef, data: PopupData, ack_id: Option<u64>) {
     });
 }
 
+/// Bildirim alanı simgesinin durum metni (`short`: üzerine gelince görünen kısa hâli).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn status_text(me: &AgentRef, short: bool) -> String {
+    let a = lock(me);
+    let conn = match a.server_ip {
+        Some(ip) if a.to_server.is_some() => format!("Yönetime bağlı ({ip})"),
+        _ => "Yönetime bağlı değil".to_string(),
+    };
+    let group = a.cfg.bundle.as_ref().map(|b| b.group.clone()).filter(|g| !g.is_empty()).unwrap_or_else(|| a.cfg.group.clone());
+    let lock_state = if a.locked { "Kilitli" } else { "Kilit açık" };
+    if short {
+        let mut t = format!("Lab Kilit {VERSION}\n{conn}");
+        if !group.is_empty() {
+            t.push_str(&format!("\nGrup: {group}"));
+        }
+        return t;
+    }
+    let mut lines = vec![
+        format!("Sürüm: {VERSION}"),
+        format!("Bilgisayar: {}", a.hostname),
+        format!("Durum: {conn}"),
+        format!("Grup: {}", if group.is_empty() { "-" } else { group.as_str() }),
+        format!("Kilit: {lock_state}"),
+    ];
+    lines.push(format!(
+        "Lab Kilit servisi: {}",
+        match &a.svc {
+            Some(s) if s.keys > 0 => format!("çalışıyor ({} mobil anahtar)", s.keys),
+            Some(_) => "çalışıyor".to_string(),
+            None => "çalışmıyor".to_string(),
+        }
+    ));
+    lines.push(format!("Drive klasörü: {}", lab_common::util::drive_dir().display()));
+    lines.join("\n")
+}
+
 pub fn run(server: Option<String>, group: Option<String>) {
     // Yerel kontrol portu aynı zamanda tek örnek kilidi görevi görür.
     let ctrl = match TcpListener::bind(("127.0.0.1", LOCAL_CTRL_PORT)) {
@@ -664,6 +749,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         svc: None,
         info_sent: None,
         offer_sent: None,
+        drive_offer_sent: None,
+        direct_seen: None,
         updating: false,
         start_lock_pending: false,
     }));
@@ -743,6 +830,31 @@ pub fn run(server: Option<String>, group: Option<String>) {
         thread::spawn(move || net_loop(me));
     }
 
+    // Bildirim alanı (sağ alt) simgesi: programın çalıştığı ve bağlantı durumu görünür.
+    #[cfg(windows)]
+    {
+        let (tip_me, status_me) = (me.clone(), me.clone());
+        crate::tray::start(crate::tray::Tray {
+            tooltip: Box::new(move || status_text(&tip_me, true)),
+            on_status: Box::new(move || {
+                let body = status_text(&status_me, false);
+                let data = PopupData {
+                    kind: "message".into(),
+                    title: "Lab Kilit".into(),
+                    body,
+                    size: None,
+                    require_approval: false,
+                };
+                spawn_popup(&status_me, data, None);
+            }),
+            on_send: Box::new(|| {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = Command::new(exe).arg("gonder").spawn();
+                }
+            }),
+        });
+    }
+
     // Ekran görüntüsü akışı ve Lab Kilit servisi durumu
     {
         let me = me.clone();
@@ -752,6 +864,17 @@ pub fn run(server: Option<String>, group: Option<String>) {
         let me = me.clone();
         thread::spawn(move || loop {
             refresh_service(&me);
+            // Servisin doğrudan eşitlediği sınıf klasörü değiştiyse yerel kopyayı güncelle.
+            let direct = crate::servis_drive::read_shared().and_then(|(l, _)| l.folder);
+            let changed = {
+                let mut a = lock(&me);
+                let changed = a.direct_seen != direct;
+                a.direct_seen = direct;
+                changed
+            };
+            if changed {
+                start_drive_sync(&me);
+            }
             thread::sleep(Duration::from_secs(30));
         });
     }
@@ -779,7 +902,8 @@ fn start_drive_sync(me: &AgentRef) {
             a.drive_again = true;
             return;
         }
-        if a.server_ip.is_none() || a.cfg.bundle.is_none() {
+        // Sunucu yoksa da servisin doğrudan eşitlediği sınıf klasörü kopyalanır.
+        if a.cfg.bundle.is_none() && crate::servis_drive::read_shared().is_none() {
             return;
         }
         a.drive_running = true;
@@ -788,15 +912,17 @@ fn start_drive_sync(me: &AgentRef) {
     thread::spawn(move || {
         let mut retries = 0;
         loop {
-            let job = {
+            let (server, secret, folders) = {
                 let a = lock(&me);
-                match (a.server_ip, a.cfg.bundle.as_ref()) {
-                    (Some(ip), Some(b)) => Some((ip.to_string(), b.lab_secret.clone(), b.drive.clone())),
-                    _ => None,
-                }
+                let b = a.cfg.bundle.as_ref();
+                (
+                    a.server_ip.filter(|_| b.is_some()).map(|ip| ip.to_string()),
+                    b.map(|b| b.lab_secret.clone()).unwrap_or_default(),
+                    b.map(|b| b.drive.clone()).unwrap_or_default(),
+                )
             };
-            let Some((server, secret, folders)) = job else { break };
-            let res = crate::drive_sync::sync(&server, &secret, &folders);
+            let direct = crate::servis_drive::read_shared().and_then(|(l, dir)| l.folder.map(|f| (f, dir)));
+            let res = crate::drive_sync::sync(server.as_deref(), &secret, &folders, direct.as_ref());
             let mut a = lock(&me);
             if !res.updated.is_empty() {
                 a.log(format!("☁ Drive: {} dosya eşitlendi", res.updated.len()));
@@ -892,6 +1018,7 @@ fn net_loop(me: AgentRef) {
                 a.welcomed = false;
                 a.info_sent = None;
                 a.offer_sent = None;
+                a.drive_offer_sent = None;
                 a.screen = (0, 0, 0);
                 a.screen_gen += 1;
                 a.desktop_fps = 0;
@@ -1005,6 +1132,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.start_lock_if_keyed(me);
             drop(a);
             maybe_offer_keys(me);
+            maybe_offer_drive(me);
             start_drive_sync(me);
             start_media_sync(me);
         }
@@ -1068,6 +1196,26 @@ fn handle(me: &AgentRef, msg: ToClient) {
             drop(a);
             let me = me.clone();
             thread::spawn(move || install_mobile_keys(me, sealed));
+        }
+        ToClient::DriveCreds(sealed) => {
+            drop(a);
+            let me = me.clone();
+            thread::spawn(move || install_drive_account(me, sealed));
+        }
+        ToClient::Uninstall { unix, sig } => {
+            drop(a);
+            let me = me.clone();
+            // Servis imzayı doğrular ve kaldırmayı başlatır; sonuç panele bildirilir.
+            thread::spawn(move || {
+                let (ok, message) = match servis::call(&SvcReq::Uninstall { unix, sig }) {
+                    Ok(SvcResp::Ok) => (true, "Lab Kilit bu bilgisayardan kaldırılıyor.".to_string()),
+                    Ok(SvcResp::Error(e)) | Err(e) => (false, format!("Kaldırılamadı: {e}")),
+                    Ok(_) => (false, "Kaldırılamadı: beklenmeyen servis yanıtı".to_string()),
+                };
+                let a = lock(&me);
+                a.log(format!("🗑 {message}"));
+                a.send(ToServer::UpdateStatus { done: true, ok, message });
+            });
         }
         ToClient::Update { version } => {
             drop(a);

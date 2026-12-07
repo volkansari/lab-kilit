@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lab_common::net::{read_frame, write_frame};
-use lab_common::protocol::{KeyPackage, MobileOffer, MobileSecret, SealedKeys};
+use lab_common::protocol::{DirectDrive, KeyPackage, MobileOffer, MobileSecret, SealedKeys};
 use lab_common::release::{self, UPDATE_FETCH_FOLDER};
 use lab_common::sign::{self, Identity, PendingOffer};
 use lab_common::{totp, transfer, SERVER_FILE_PORT, SERVICE_PORT, VERSION};
@@ -40,6 +40,12 @@ pub enum SvcReq {
     Reload,
     /// `version` sürümünü yönetimden (`server` adresi, dosya portu) çekip kur.
     Update { server: String, secret: String, version: String },
+    /// Sınıf Drive hesabı için teklif (panel şifreli yetkiyle yanıtlar).
+    DriveOffer,
+    /// Panelden gelen şifreli sınıf Drive hesabı (düz metin `DirectDrive`; boşsa hesap silinir).
+    DriveInstall(SealedKeys),
+    /// Panelin imzaladığı uzaktan kaldırma komutu (bkz. `sign::check_uninstall`).
+    Uninstall { unix: i64, sig: Vec<u8> },
 }
 
 /// Servis -> ajan
@@ -52,6 +58,12 @@ pub enum SvcResp {
         /// USB anahtarlarının SHA-256 özetleri (panelin imzalı paketinden ya da kurulum paketinden)
         #[serde(default)]
         usb: Vec<String>,
+        /// Sınıf Drive hesabının sürümü (yoksa boş)
+        #[serde(default)]
+        drive_rev: String,
+        /// Servisin kalıcı açık anahtarı (panel uzaktan kaldırma komutunu buna imzalar)
+        #[serde(default)]
+        service_pub: Vec<u8>,
     },
     Offer(MobileOffer),
     Ok,
@@ -119,6 +131,7 @@ struct State {
     dir: PathBuf,
     id: Identity,
     pending: Option<PendingOffer>,
+    pending_drive: Option<PendingOffer>,
     store: Store,
     /// Sabitlenmiş yönetim paneli açık anahtarı (`panel.pub`); yalnızca onun imzaladığı paketler kabul edilir.
     panel_pub: Option<Vec<u8>>,
@@ -235,18 +248,18 @@ fn check_panel(pinned: Option<&[u8]>, service_eph: &[u8], sealed: &SealedKeys) -
     }
 }
 
-/// `lab-istemci anahtar-yukle <dosya>`: kurulum paketindeki `anahtarlar.json` dosyasını (yönetici
+/// `lab-istemci anahtar-yukle <dosya>`: kurulum paketindeki `anahtarlar.lkp` dosyasını (yönetici
 /// yetkisiyle) servisin korumalı klasörüne aktarır. Panel anahtarı her zaman sabitlenir; kilit açma
 /// anahtarları varsa saklanır ve bilgisayar yönetime hiç bağlanmadan da açılabilir.
 pub fn import_package(args: &[String]) {
     let Some(path) = args.first() else {
-        eprintln!("Kullanım: lab-istemci anahtar-yukle <anahtarlar.json>");
+        eprintln!("Kullanım: lab-istemci anahtar-yukle <anahtarlar.lkp>");
         std::process::exit(2);
     };
     let run = || -> Result<String, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("{path} okunamadı: {e}"))?;
-        let pkg: KeyPackage =
-            serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{path} geçersiz: {e}"))?;
+        let bytes = fs::read(path).map_err(|e| format!("{path} okunamadı: {e}"))?;
+        // Şifreli `anahtarlar.lkp` (eski panellerin düz `anahtarlar.json` dosyası da olur).
+        let pkg = KeyPackage::open(&bytes).map_err(|e| format!("{path}: {e}"))?;
         if pkg.panel_pub.len() != 32 {
             return Err("Anahtar dosyasında yönetim paneli anahtarı yok.".into());
         }
@@ -356,10 +369,12 @@ pub fn run() {
     };
     eprintln!("[lab-kilit-servis] {VERSION} çalışıyor, {} mobil anahtar", store.keys.len());
 
+    crate::servis_drive::start(dir.clone());
     let state: StateRef = Arc::new(Mutex::new(State {
         dir,
         id,
         pending: None,
+        pending_drive: None,
         store,
         panel_pub,
         fails: Vec::new(),
@@ -386,6 +401,8 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                 mobile_rev: s.store.rev.clone(),
                 mobile_keys: s.store.keys.len(),
                 usb: s.store.usb.clone(),
+                drive_rev: crate::servis_drive::account_rev(&s.dir),
+                service_pub: s.id.public(),
             }
         }
         SvcReq::MobileOffer => {
@@ -431,6 +448,64 @@ fn handle(state: StateRef, mut stream: TcpStream) {
             }
         }
         SvcReq::MobileVerify { code } => lock(&state).verify(&code),
+        SvcReq::Uninstall { unix, sig } => {
+            let s = lock(&state);
+            match sign::check_uninstall(s.panel_pub.as_deref(), &s.id.public(), unix, totp::unix_now(), &sig).and_then(|()| uninstall()) {
+                Ok(()) => {
+                    eprintln!("[lab-kilit-servis] Yönetim panelinin isteğiyle Lab Kilit kaldırılıyor");
+                    SvcResp::Ok
+                }
+                Err(e) => {
+                    eprintln!("[lab-kilit-servis] Kaldırma reddedildi: {e}");
+                    SvcResp::Error(e)
+                }
+            }
+        }
+        SvcReq::DriveOffer => {
+            let mut s = lock(&state);
+            match sign::make_offer(&s.id) {
+                Ok((pending, sig)) => {
+                    let rev = crate::servis_drive::account_rev(&s.dir);
+                    let offer = MobileOffer { service_pub: s.id.public(), eph_pub: pending.eph_pub.clone(), sig, rev };
+                    s.pending_drive = Some(pending);
+                    SvcResp::Offer(offer)
+                }
+                Err(e) => SvcResp::Error(e),
+            }
+        }
+        SvcReq::DriveInstall(sealed) => {
+            let mut s = lock(&state);
+            match s.pending_drive.take() {
+                None => SvcResp::Error("Bekleyen Drive teklifi yok".into()),
+                Some(p) => {
+                    let checked = check_panel(s.panel_pub.as_deref(), &p.eph_pub, &sealed);
+                    let opened = checked.and_then(|pin| {
+                        sign::open(p, &sealed.eph_pub, &sealed.data)
+                            .and_then(|plain| serde_json::from_slice::<DirectDrive>(&plain).map_err(|e| e.to_string()))
+                            .map(|d| (pin, d))
+                    });
+                    match opened {
+                        Ok((pin, drive)) => {
+                            if let Some(pin) = pin {
+                                match save_panel_pub(&s.dir, &pin) {
+                                    Ok(()) => s.panel_pub = Some(pin),
+                                    Err(e) => eprintln!("[lab-kilit-servis] {e}"),
+                                }
+                            }
+                            let acc = crate::servis_drive::Account { rev: sealed.rev, drive };
+                            match crate::servis_drive::save_account(&s.dir, &acc) {
+                                Ok(()) => SvcResp::Ok,
+                                Err(e) => SvcResp::Error(format!("Drive hesabı kaydedilemedi: {e}")),
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[lab-kilit-servis] {e}");
+                            SvcResp::Error(e)
+                        }
+                    }
+                }
+            }
+        }
         SvcReq::Reload => {
             let mut s = lock(&state);
             s.store = load_store(&s.dir);
@@ -530,6 +605,47 @@ fn install(_dir: &Path, file: &Path, version: &str) -> Result<(String, bool), St
         return Err(format!("Kurulum başarısız: {}", tail.into_iter().rev().collect::<Vec<_>>().join(" / ")));
     }
     Ok((format!("{version} sürümü kuruldu."), true))
+}
+
+/// Lab Kilit istemcisini kaldırır (panelin imzalı isteğiyle). Kaldırma bu servisi de durdurduğu için
+/// servisten bağımsız bir süreçte, birkaç saniye sonra başlar; yanıt önce panele ulaşsın.
+#[cfg(not(windows))]
+fn uninstall() -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let deb = Command::new("dpkg-query")
+        .args(["-W", "-f=${Status}", "lab-istemci"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("install ok installed"));
+    let script = if deb {
+        "sleep 3; DEBIAN_FRONTEND=noninteractive apt-get purge -y lab-istemci || dpkg --purge lab-istemci".to_string()
+    } else {
+        // kur.sh ile kurulmuş: paketteki kaldir.sh'nin adımları
+        let path = Path::new("/var/tmp/lab-kilit-kaldir.sh");
+        fs::write(path, lab_common::kurulum::linux_uninstall_script()).map_err(|e| format!("Kaldırma betiği yazılamadı: {e}"))?;
+        format!("sleep 3; sh {0}; rm -f {0}", path.display())
+    };
+    // systemd-run: servis durdurulunca kaldırma işlemi de sonlanmasın (servisin cgroup'u dışında çalışır).
+    let ok = Command::new("systemd-run")
+        .args(["--collect", "--unit=lab-kilit-kaldir", "/bin/sh", "-c", &script])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        return Ok(());
+    }
+    Command::new("setsid")
+        .args(["/bin/sh", "-c", &script])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Kaldırma başlatılamadı: {e}"))
+}
+
+#[cfg(windows)]
+fn uninstall() -> Result<(), String> {
+    win::run_uninstall()
 }
 
 #[cfg(windows)]
@@ -660,6 +776,45 @@ mod win {
             .or_else(|_| Command::new(file).args(args).creation_flags(CREATE_NO_WINDOW).spawn())
             .map(|_| ())
             .map_err(|e| format!("Kurulum programı başlatılamadı: {e}"))
+    }
+
+    /// Uzaktan kaldırma: kurulum programıyla kurulduysa onun kaldırıcısı (Programlar listesinden de
+    /// silinir), panelin kurulum paketiyle (kur.bat) kurulduysa kaldir.bat adımları çalışır.
+    pub fn run_uninstall() -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let dir = exe.parent().ok_or("Program klasörü bulunamadı")?.to_path_buf();
+        // Öğretmen bilgisayarında panel de kuruluysa kaldırıcı onu da siler: uzaktan yapılmaz.
+        if dir.join("lab-yonetim.exe").is_file() {
+            return Err("Bu bilgisayarda yönetim paneli de kurulu; uzaktan kaldırılmadı. Programlar listesinden kaldırın.".into());
+        }
+        let flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB;
+        let unins = dir.join("unins000.exe");
+        let (prog, args): (PathBuf, Vec<String>) = if unins.is_file() {
+            (unins, vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()])
+        } else {
+            // kaldir.bat: yönetici denetimi ve "pause" satırları olmadan, bu klasör için.
+            let script: String = lab_common::kurulum::windows_uninstall_script()
+                .lines()
+                .skip_while(|l| !l.starts_with("set \"HEDEF="))
+                .skip(1)
+                .filter(|l| l.trim() != "pause")
+                .map(|l| format!("{l}\r\n"))
+                .collect();
+            let body = format!(
+                "@echo off\r\nping -n 4 127.0.0.1 >nul\r\nset \"HEDEF={}\"\r\n{script}",
+                dir.display()
+            );
+            let bat = std::env::temp_dir().join("lab-kilit-kaldir.bat");
+            fs::write(&bat, body).map_err(|e| format!("Kaldırma betiği yazılamadı: {e}"))?;
+            (PathBuf::from("cmd.exe"), vec!["/c".into(), bat.to_string_lossy().to_string()])
+        };
+        Command::new(&prog)
+            .args(&args)
+            .creation_flags(flags)
+            .spawn()
+            .or_else(|_| Command::new(&prog).args(&args).creation_flags(CREATE_NO_WINDOW).spawn())
+            .map(|_| ())
+            .map_err(|e| format!("Kaldırma başlatılamadı: {e}"))
     }
 
     /// Uzaktan güncellemeyle kurulduysa (işaret dosyası), kurulumun kapattığı istemciyi oturumdaki
@@ -813,6 +968,7 @@ mod tests {
             dir: std::env::temp_dir(),
             id,
             pending: None,
+            pending_drive: None,
             store: Store {
                 rev: "r".into(),
                 keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone() }],

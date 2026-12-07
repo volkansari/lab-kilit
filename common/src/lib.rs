@@ -6,6 +6,7 @@ pub mod b64;
 pub mod bell;
 pub mod crypto;
 pub mod discovery;
+pub mod gdrive;
 pub mod ikon;
 pub mod kurulum;
 pub mod models;

@@ -2,7 +2,7 @@
 set -e
 if [ "$1" = "purge" ]; then
     # Servisin sakladığı mobil kod anahtarları ve kimliği
-    rm -rf /var/lib/lab-kilit
+    rm -rf /var/lib/lab-kilit /var/lib/lab-kilit-drive
 fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true

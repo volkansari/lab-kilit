@@ -19,7 +19,7 @@
 ; Sessiz güncellemelerde (önceki kurulum varsa) parametre verilmezse ayar değişmez.
 ;
 ; Anahtarlar (panelin Kurulum penceresinin oluşturduğu paketteki dosya; ağ yokken de açılabilsin):
-;   /ANAHTARLAR=\\sunucu\paylasim\anahtarlar.json
+;   /ANAHTARLAR=\\sunucu\paylasim\anahtarlar.lkp
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -210,7 +210,7 @@ begin
     Result := AutoLoginCheck.Checked;
 end;
 
-{ /ANAHTARLAR=<dosya>: panelin Kurulum penceresinde oluşturulan anahtarlar.json (panel anahtarı ve
+{ /ANAHTARLAR=<dosya>: panelin Kurulum penceresinde oluşturulan anahtarlar.lkp (panel anahtarı ve
   kilit açma anahtarları) Lab Kilit servisinin korumalı klasörüne aktarılır. }
 procedure ImportKeys;
 var

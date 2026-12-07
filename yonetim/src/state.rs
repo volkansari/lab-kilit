@@ -283,6 +283,7 @@ impl Shared {
             media: self.data.media.iter().filter(|m| m.enabled && m.targets(group)).cloned().collect(),
             panel_version: lab_common::VERSION.to_string(),
             mobile_rev: self.mobile_rev(),
+            drive_rev: Some(self.data.drive.direct_rev(group)),
         }
     }
 
@@ -397,6 +398,45 @@ impl Shared {
             }
         }
         n
+    }
+
+    /// Lab Kilit'i seçilen bilgisayarlardan kaldırır. Her bilgisayara, kendi servis kimliğine ve zamana
+    /// bağlı, panel anahtarıyla imzalı bir komut gider; servis yalnızca sabitlediği panelin imzasını
+    /// kabul eder. Dönen: (gönderilen sayısı, gönderilemeyenler ve nedeni)
+    pub fn uninstall(&mut self, ids: &[String]) -> (usize, Vec<String>) {
+        let now = lab_common::totp::unix_now();
+        let mut sent = 0;
+        let mut skipped = Vec::new();
+        for id in ids {
+            let Some(c) = self.clients.get(id) else { continue };
+            let why = if !c.online || c.tx.is_none() {
+                Some("çevrimdışı")
+            } else if !lab_common::release::at_least(&c.version, lab_common::protocol::PROTOCOL_V3) {
+                Some("istemci eski sürüm; önce güncelleyin")
+            } else if c.ext.info.service_pub.len() != 32 {
+                Some("Lab Kilit servisi çalışmıyor")
+            } else if self
+                .data
+                .service_keys
+                .get(id)
+                .is_some_and(|k| *k != lab_common::b64::encode(&c.ext.info.service_pub))
+            {
+                Some("servis kimliği değişmiş (Anahtarlar penceresinden onaylayın)")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                skipped.push(format!("{}: {why}", c.hostname));
+                continue;
+            }
+            let sig = self.panel_id.sign(&lab_common::sign::uninstall_message(&c.ext.info.service_pub, now));
+            if c.tx.as_ref().is_some_and(|tx| tx.send(ToClient::Uninstall { unix: now, sig }).is_ok()) {
+                sent += 1;
+                let host = c.hostname.clone();
+                self.log(format!("🗑 {host}: Lab Kilit kaldırma komutu gönderildi"));
+            }
+        }
+        (sent, skipped)
     }
 
     pub fn all_groups(&self) -> Vec<String> {

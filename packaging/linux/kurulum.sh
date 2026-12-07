@@ -26,7 +26,7 @@
 #                      kullanıcı verilmezse kurulumu yapan hesap). Tek başına da kullanılabilir.
 #   --otomatik-giris-yok    öğrenci kurulumunda otomatik giriş ayarlama
 #   --otomatik-giris-kaldir otomatik girişi kapatır (giriş ekranı yeniden şifre sorar)
-#   --anahtarlar <dosya>    panelin Kurulum penceresinin oluşturduğu anahtarlar.json (panel anahtarı
+#   --anahtarlar <dosya>    panelin Kurulum penceresinin oluşturduğu anahtarlar.lkp (panel anahtarı
 #                      ve kilit açma anahtarları): bilgisayar yönetime bağlanmadan da açılabilir
 #
 # Öğrenci bilgisayarlarında X11 önerilir: Wayland, programların ekran görüntüsü almasına

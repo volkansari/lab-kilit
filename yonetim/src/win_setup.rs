@@ -141,7 +141,8 @@ impl SetupWin {
             if include {
                 ui.colored_label(
                     egui::Color32::from_rgb(190, 110, 20),
-                    "⚠ Paket tüm öğretmenlerin mobil anahtarlarını içerir (anahtarlar.json). Paketi öğrencilerin \
+                    "⚠ Paket tüm öğretmenlerin mobil anahtarlarını içerir (anahtarlar.lkp, şifreli: açılınca okunmaz). \
+                     Şifre programın içinde olduğundan kararlı birine karşı tam koruma değildir; paketi öğrencilerin \
                      erişemeyeceği bir yerde saklayın. Bilgisayar yönetime bağlanınca güncel anahtarlar panelden gelir.",
                 );
             } else {
@@ -200,7 +201,7 @@ impl SetupWin {
             ui.weak(
                 "Kurulum programıyla çok sayıda bilgisayara soru sormadan kurulum yapılabilir \
                  (ör. ağ paylaşımından veya bir dağıtım aracıyla). Yukarıdaki adres ve grup seçimine göre komutlar. \
-                 Yukarıda paket oluşturduysanız, paketteki anahtarlar.json da komuta eklenir (panel anahtarı ve \
+                 Yukarıda paket oluşturduysanız, paketteki anahtarlar.lkp da komuta eklenir (panel anahtarı ve \
                  kilit açma anahtarları; dosyanın yolunu öğrenci bilgisayarından erişilecek yere göre düzeltin):",
             );
             ui.label("Windows (LabKilit-Setup.exe):");
@@ -289,7 +290,9 @@ pub fn build_package(dir: &Path, client_exe: &Path, k: &KurulumAyarlari, keys: &
     fs::copy(client_exe, dir.join(exe_name))?;
     save_json(&dir.join(KURULUM_FILE), k)?;
     // Panelin açık anahtarı (her zaman) ve istenirse kilit açma anahtarları; kurulum servise aktarır.
-    save_json(&dir.join(KEY_PACKAGE_FILE), keys)?;
+    // Dosya şifrelidir: bilgisayarda ya da tahtada açılınca içindeki anahtarlar okunmaz.
+    let sealed = keys.seal().map_err(io::Error::other)?;
+    fs::write(dir.join(KEY_PACKAGE_FILE), sealed)?;
     if windows {
         // Kilit ekranında video için: istemcinin yanında ffmpeg.exe varsa pakete eklenir.
         if let Some(ff) = client_exe.parent().map(|d| d.join("ffmpeg.exe")).filter(|p| p.is_file()) {
@@ -360,7 +363,9 @@ mod tests {
         let k = KurulumAyarlari { server: "10.0.0.5".into(), group: "10-A".into() };
         let keys = KeyPackage { panel_pub: vec![9; 32], usb: vec!["ab".into()], ..Default::default() };
         let out = build_package(&base.join("paket"), &exe, &k, &keys).unwrap();
-        let back_keys: KeyPackage = lab_common::util::load_json(&out.join(KEY_PACKAGE_FILE)).unwrap();
+        let raw = fs::read(out.join(KEY_PACKAGE_FILE)).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("panel_pub"));
+        let back_keys = KeyPackage::open(&raw).unwrap();
         assert_eq!(back_keys, keys);
         assert_eq!(fs::read(out.join("lab-istemci.exe")).unwrap(), b"MZ-test");
         assert!(!out.join("ffmpeg.exe").exists());
