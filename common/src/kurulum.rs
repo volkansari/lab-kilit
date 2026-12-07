@@ -77,7 +77,7 @@ pub fn windows_install_script() -> String {
         "\"%HEDEF%\\lab-kilit-servis.exe\" servis-kur".to_string(),
         // Panel anahtarı ve (pakete eklendiyse) kilit açma anahtarları servisin korumalı klasörüne:
         // bilgisayar yönetime hiç bağlanmadan da açılabilir.
-        "if exist \"%~dp0anahtarlar.json\" \"%HEDEF%\\lab-kilit-servis.exe\" anahtar-yukle \"%~dp0anahtarlar.json\"".to_string(),
+        "if exist \"%~dp0anahtarlar.lkp\" \"%HEDEF%\\lab-kilit-servis.exe\" anahtar-yukle \"%~dp0anahtarlar.lkp\"".to_string(),
         // Kilit ekranında video oynatmak için (paket hazırlanırken varsa eklenir).
         "if exist \"%~dp0ffmpeg.exe\" copy /y \"%~dp0ffmpeg.exe\" \"%HEDEF%\\ffmpeg.exe\" >nul".to_string(),
         "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1".to_string(),
@@ -162,9 +162,9 @@ EOF
   systemctl restart lab-kilit-servis.service >/dev/null 2>&1 || true
 fi
 # Panel anahtarı ve (pakete eklendiyse) kilit açma anahtarları servisin korumalı klasörüne.
-if [ -f "$DIR/anahtarlar.json" ]; then
+if [ -f "$DIR/anahtarlar.lkp" ]; then
   sleep 1
-  /usr/bin/lab-istemci anahtar-yukle "$DIR/anahtarlar.json" || echo "UYARI: anahtarlar aktarılamadı."
+  /usr/bin/lab-istemci anahtar-yukle "$DIR/anahtarlar.lkp" || echo "UYARI: anahtarlar aktarılamadı."
 fi
 mkdir -p /etc/xdg/autostart
 cat > /etc/xdg/autostart/lab-kilit.desktop <<'EOF'

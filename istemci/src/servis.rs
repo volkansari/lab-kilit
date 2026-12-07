@@ -243,18 +243,18 @@ fn check_panel(pinned: Option<&[u8]>, service_eph: &[u8], sealed: &SealedKeys) -
     }
 }
 
-/// `lab-istemci anahtar-yukle <dosya>`: kurulum paketindeki `anahtarlar.json` dosyasını (yönetici
+/// `lab-istemci anahtar-yukle <dosya>`: kurulum paketindeki `anahtarlar.lkp` dosyasını (yönetici
 /// yetkisiyle) servisin korumalı klasörüne aktarır. Panel anahtarı her zaman sabitlenir; kilit açma
 /// anahtarları varsa saklanır ve bilgisayar yönetime hiç bağlanmadan da açılabilir.
 pub fn import_package(args: &[String]) {
     let Some(path) = args.first() else {
-        eprintln!("Kullanım: lab-istemci anahtar-yukle <anahtarlar.json>");
+        eprintln!("Kullanım: lab-istemci anahtar-yukle <anahtarlar.lkp>");
         std::process::exit(2);
     };
     let run = || -> Result<String, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("{path} okunamadı: {e}"))?;
-        let pkg: KeyPackage =
-            serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{path} geçersiz: {e}"))?;
+        let bytes = fs::read(path).map_err(|e| format!("{path} okunamadı: {e}"))?;
+        // Şifreli `anahtarlar.lkp` (eski panellerin düz `anahtarlar.json` dosyası da olur).
+        let pkg = KeyPackage::open(&bytes).map_err(|e| format!("{path}: {e}"))?;
         if pkg.panel_pub.len() != 32 {
             return Err("Anahtar dosyasında yönetim paneli anahtarı yok.".into());
         }

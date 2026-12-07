@@ -89,10 +89,10 @@ iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 ### Yönetim panelinden öğrenci kurulum paketi
 
 Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar:
-`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.json`, `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
+`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.lkp` (şifreli), `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
 Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca Lab Kilit servisini, güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler. Linux'ta `sudo sh kur.sh` Lab Kilit servisini de kurar.
 
-**Anahtarlar pakette.** `anahtarlar.json` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır.
+**Anahtarlar pakette.** `anahtarlar.lkp` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır. Dosya şifrelidir: bilgisayarda ya da tahtada açılınca içindeki anahtarlar okunmaz. Şifre programın içinde olduğundan bu, kaynak kodu inceleyen kararlı birine karşı tam koruma değildir; paketi yine de öğrencilerin erişemeyeceği yerde saklayın. Eski panellerin ürettiği düz `anahtarlar.json` dosyaları da kabul edilir.
 
 > ⚠ Anahtarlar eklenmiş paket, tüm öğretmenlerin mobil anahtarlarını içerir. Paketi (USB bellek, paylaşım klasörü) öğrencilerin erişemeyeceği bir yerde saklayın.
 
@@ -246,7 +246,7 @@ Servis yalnızca `127.0.0.1:7882` üzerinden istemci ajanına hizmet verir ve ik
 
   Yönetim bilgisayarına ulaşılamazken girilen kodu servis doğrular. Aynı kod bir bilgisayarda bir kez geçer ve dakikada en fazla 5 hatalı deneme kabul edilir.
 
-- **Panel imzası.** Yönetim panelinin de kalıcı bir imza anahtarı vardır (`panel.key`, panelin veri klasöründe). Panel her anahtar paketini imzalar. Servis panelin açık anahtarını sabitler: kurulum paketinden (`anahtarlar.json`), yoksa 1.6'dan yükseltilen bilgisayarlarda ilk imzalı paketten. Sonra yalnızca o panelin imzaladığı paketleri kabul eder; öğrenci servise kendi anahtarını yükleyemez, öğretmen anahtarlarını silemez. USB anahtar özetleri de bu imzalı paketle servise gider ve korumalı klasörde saklanır.
+- **Panel imzası.** Yönetim panelinin de kalıcı bir imza anahtarı vardır (`panel.key`, panelin veri klasöründe). Panel her anahtar paketini imzalar. Servis panelin açık anahtarını sabitler: kurulum paketinden (`anahtarlar.lkp`), yoksa 1.6'dan yükseltilen bilgisayarlarda ilk imzalı paketten. Sonra yalnızca o panelin imzaladığı paketleri kabul eder; öğrenci servise kendi anahtarını yükleyemez, öğretmen anahtarlarını silemez. USB anahtar özetleri de bu imzalı paketle servise gider ve korumalı klasörde saklanır.
 
 Yönetim paneli başka bir bilgisayara taşınırsa `panel.key` dosyasını da taşıyın. Taşınamadıysa öğrenci bilgisayarları yeni panelin paketlerini reddeder: yeni panelden kurulum paketi oluşturup kurun ya da öğrenci bilgisayarında yönetici olarak `lab-istemci panel-sifirla` (Windows: `"C:\Program Files\LabKilit\lab-kilit-servis.exe" panel-sifirla`) çalıştırın.
 

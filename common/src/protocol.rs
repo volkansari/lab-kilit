@@ -178,7 +178,7 @@ pub struct SealedKeys {
     pub panel_sig: Vec<u8>,
 }
 
-/// Kurulum paketindeki `anahtarlar.json`: panelin açık anahtarı ve (istenirse) kilit açma anahtarları.
+/// Kurulum paketindeki `anahtarlar.lkp`: panelin açık anahtarı ve (istenirse) kilit açma anahtarları.
 /// Kurulum yönetici yetkisiyle Lab Kilit servisine aktarır (`lab-istemci anahtar-yukle`); böylece
 /// bilgisayar yönetime hiç bağlanmadan da açılabilir. İlk bağlantıda güncel anahtarlar panelden gelir.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -190,8 +190,82 @@ pub struct KeyPackage {
     pub usb: Vec<String>,
 }
 
-/// Kurulum paketindeki anahtar dosyasının adı.
-pub const KEY_PACKAGE_FILE: &str = "anahtarlar.json";
+/// Kurulum paketindeki anahtar dosyasının adı (şifreli; bkz. [`KeyPackage::seal`]).
+pub const KEY_PACKAGE_FILE: &str = "anahtarlar.lkp";
+
+/// Şifreli anahtar dosyasının başlığı.
+const PACKAGE_MAGIC: &[u8] = b"LKP1";
+
+/// Gömülü paket anahtarı. Amaç dosyanın bilgisayarda ya da tahtada açılınca doğrudan
+/// okunmamasıdır; program açık kaynak olduğundan kararlı birine karşı koruma değildir.
+fn package_key() -> ring::aead::LessSafeKey {
+    let k = crate::crypto::sha256(b"Lab Kilit kurulum anahtar paketi / v1 / 7f3c9a1e");
+    ring::aead::LessSafeKey::new(ring::aead::UnboundKey::new(&ring::aead::CHACHA20_POLY1305, &k).expect("anahtar uzunluğu"))
+}
+
+impl KeyPackage {
+    /// Paketi şifreler: `LKP1` + 12 bayt nonce + ChaCha20-Poly1305 şifreli JSON.
+    pub fn seal(&self) -> Result<Vec<u8>, String> {
+        use ring::rand::SecureRandom;
+        let mut nonce = [0u8; 12];
+        ring::rand::SystemRandom::new().fill(&mut nonce).map_err(|_| "Rastgele sayı üretilemedi".to_string())?;
+        let mut data = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        package_key()
+            .seal_in_place_append_tag(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::from(PACKAGE_MAGIC), &mut data)
+            .map_err(|_| "Şifreleme hatası".to_string())?;
+        let mut out = PACKAGE_MAGIC.to_vec();
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&data);
+        Ok(out)
+    }
+
+    /// Şifreli paketi açar. Eski panellerin düz `anahtarlar.json` dosyaları da kabul edilir.
+    pub fn open(bytes: &[u8]) -> Result<KeyPackage, String> {
+        if let Some(rest) = bytes.strip_prefix(PACKAGE_MAGIC) {
+            if rest.len() < 12 + 16 {
+                return Err("Anahtar dosyası eksik.".into());
+            }
+            let (nonce, data) = rest.split_at(12);
+            let mut data = data.to_vec();
+            let nonce = ring::aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "Anahtar dosyası bozuk.".to_string())?;
+            let plain = package_key()
+                .open_in_place(nonce, ring::aead::Aad::from(PACKAGE_MAGIC), &mut data)
+                .map_err(|_| "Anahtar dosyası bozuk ya da değiştirilmiş.".to_string())?;
+            return serde_json::from_slice(plain).map_err(|e| format!("Anahtar dosyası geçersiz: {e}"));
+        }
+        let text = String::from_utf8_lossy(bytes);
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Anahtar dosyası geçersiz: {e}"))
+    }
+}
+
+#[cfg(test)]
+mod package_tests {
+    use super::*;
+
+    #[test]
+    fn key_package_sealed_and_legacy() {
+        let p = KeyPackage {
+            panel_pub: vec![7; 32],
+            mobile: vec![MobileSecret { id: 3, teacher: "Ayşe".into(), secret: "ABCDEFGHJKLMNPQR".into() }],
+            usb: vec!["ab".into()],
+        };
+        let sealed = p.seal().unwrap();
+        assert!(sealed.starts_with(PACKAGE_MAGIC));
+        // Dosya açılınca anahtar ve öğretmen adı düz metin olarak görünmez.
+        let text = String::from_utf8_lossy(&sealed);
+        assert!(!text.contains("ABCDEFGHJKLMNPQR") && !text.contains("Ayşe"));
+        assert_eq!(KeyPackage::open(&sealed).unwrap(), p);
+        // Değiştirilmiş dosya reddedilir.
+        let mut bad = sealed.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        assert!(KeyPackage::open(&bad).is_err());
+        // Eski düz JSON (BOM'lu da) okunur.
+        let mut legacy = "\u{feff}".as_bytes().to_vec();
+        legacy.extend(serde_json::to_vec(&p).unwrap());
+        assert_eq!(KeyPackage::open(&legacy).unwrap(), p);
+    }
+}
 
 /// Şifreli paketin içi: bir mobil anahtar.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
