@@ -74,6 +74,7 @@ pub struct App {
     confirm: Option<(PowerAction, Vec<String>)>,
     toast: Option<(String, Instant)>,
     local_ip: String,
+    login: crate::win_login::LoginGate,
 }
 
 impl App {
@@ -87,7 +88,6 @@ impl App {
             s.spacing.button_padding = vec2(10.0, 4.0);
         });
         Self {
-            sh,
             selected: BTreeSet::new(),
             group_filter: None,
             keys: Default::default(),
@@ -110,6 +110,8 @@ impl App {
             confirm: None,
             toast: None,
             local_ip: lab_common::net::local_ip().map(|i| i.to_string()).unwrap_or_else(|| "?".into()),
+            login: crate::win_login::LoginGate::new(&sh),
+            sh,
         }
     }
 
@@ -704,6 +706,15 @@ fn client_card(ui: &mut egui::Ui, c: &CardInfo, selected: bool, thumbs: bool) ->
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_secs(1));
+        // Şifre sorulurken arayüz kapalıdır; ağ ve öğrenci bilgisayarları arka planda çalışmaya devam eder.
+        if !self.login.show(ctx, &self.sh) {
+            return;
+        }
+        if std::mem::take(&mut self.settings.password.lock_request) {
+            self.settings.open = false;
+            self.login.lock_now(&self.sh);
+            return;
+        }
         self.toolbar(ctx);
         self.status_bar(ctx);
         self.central(ctx);
