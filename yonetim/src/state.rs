@@ -283,6 +283,7 @@ impl Shared {
             media: self.data.media.iter().filter(|m| m.enabled && m.targets(group)).cloned().collect(),
             panel_version: lab_common::VERSION.to_string(),
             mobile_rev: self.mobile_rev(),
+            drive_rev: Some(self.data.drive.direct_rev(group)),
         }
     }
 

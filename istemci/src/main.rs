@@ -21,6 +21,7 @@ mod otomatik_giris;
 mod platform;
 mod popup;
 mod servis;
+mod servis_drive;
 mod transfer_ui;
 
 const HELP: &str = "Lab Kilit İstemci

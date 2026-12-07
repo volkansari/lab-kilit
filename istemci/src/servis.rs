@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lab_common::net::{read_frame, write_frame};
-use lab_common::protocol::{KeyPackage, MobileOffer, MobileSecret, SealedKeys};
+use lab_common::protocol::{DirectDrive, KeyPackage, MobileOffer, MobileSecret, SealedKeys};
 use lab_common::release::{self, UPDATE_FETCH_FOLDER};
 use lab_common::sign::{self, Identity, PendingOffer};
 use lab_common::{totp, transfer, SERVER_FILE_PORT, SERVICE_PORT, VERSION};
@@ -40,6 +40,10 @@ pub enum SvcReq {
     Reload,
     /// `version` sürümünü yönetimden (`server` adresi, dosya portu) çekip kur.
     Update { server: String, secret: String, version: String },
+    /// Sınıf Drive hesabı için teklif (panel şifreli yetkiyle yanıtlar).
+    DriveOffer,
+    /// Panelden gelen şifreli sınıf Drive hesabı (düz metin `DirectDrive`; boşsa hesap silinir).
+    DriveInstall(SealedKeys),
 }
 
 /// Servis -> ajan
@@ -52,6 +56,9 @@ pub enum SvcResp {
         /// USB anahtarlarının SHA-256 özetleri (panelin imzalı paketinden ya da kurulum paketinden)
         #[serde(default)]
         usb: Vec<String>,
+        /// Sınıf Drive hesabının sürümü (yoksa boş)
+        #[serde(default)]
+        drive_rev: String,
     },
     Offer(MobileOffer),
     Ok,
@@ -119,6 +126,7 @@ struct State {
     dir: PathBuf,
     id: Identity,
     pending: Option<PendingOffer>,
+    pending_drive: Option<PendingOffer>,
     store: Store,
     /// Sabitlenmiş yönetim paneli açık anahtarı (`panel.pub`); yalnızca onun imzaladığı paketler kabul edilir.
     panel_pub: Option<Vec<u8>>,
@@ -356,10 +364,12 @@ pub fn run() {
     };
     eprintln!("[lab-kilit-servis] {VERSION} çalışıyor, {} mobil anahtar", store.keys.len());
 
+    crate::servis_drive::start(dir.clone());
     let state: StateRef = Arc::new(Mutex::new(State {
         dir,
         id,
         pending: None,
+        pending_drive: None,
         store,
         panel_pub,
         fails: Vec::new(),
@@ -386,6 +396,7 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                 mobile_rev: s.store.rev.clone(),
                 mobile_keys: s.store.keys.len(),
                 usb: s.store.usb.clone(),
+                drive_rev: crate::servis_drive::account_rev(&s.dir),
             }
         }
         SvcReq::MobileOffer => {
@@ -431,6 +442,51 @@ fn handle(state: StateRef, mut stream: TcpStream) {
             }
         }
         SvcReq::MobileVerify { code } => lock(&state).verify(&code),
+        SvcReq::DriveOffer => {
+            let mut s = lock(&state);
+            match sign::make_offer(&s.id) {
+                Ok((pending, sig)) => {
+                    let rev = crate::servis_drive::account_rev(&s.dir);
+                    let offer = MobileOffer { service_pub: s.id.public(), eph_pub: pending.eph_pub.clone(), sig, rev };
+                    s.pending_drive = Some(pending);
+                    SvcResp::Offer(offer)
+                }
+                Err(e) => SvcResp::Error(e),
+            }
+        }
+        SvcReq::DriveInstall(sealed) => {
+            let mut s = lock(&state);
+            match s.pending_drive.take() {
+                None => SvcResp::Error("Bekleyen Drive teklifi yok".into()),
+                Some(p) => {
+                    let checked = check_panel(s.panel_pub.as_deref(), &p.eph_pub, &sealed);
+                    let opened = checked.and_then(|pin| {
+                        sign::open(p, &sealed.eph_pub, &sealed.data)
+                            .and_then(|plain| serde_json::from_slice::<DirectDrive>(&plain).map_err(|e| e.to_string()))
+                            .map(|d| (pin, d))
+                    });
+                    match opened {
+                        Ok((pin, drive)) => {
+                            if let Some(pin) = pin {
+                                match save_panel_pub(&s.dir, &pin) {
+                                    Ok(()) => s.panel_pub = Some(pin),
+                                    Err(e) => eprintln!("[lab-kilit-servis] {e}"),
+                                }
+                            }
+                            let acc = crate::servis_drive::Account { rev: sealed.rev, drive };
+                            match crate::servis_drive::save_account(&s.dir, &acc) {
+                                Ok(()) => SvcResp::Ok,
+                                Err(e) => SvcResp::Error(format!("Drive hesabı kaydedilemedi: {e}")),
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[lab-kilit-servis] {e}");
+                            SvcResp::Error(e)
+                        }
+                    }
+                }
+            }
+        }
         SvcReq::Reload => {
             let mut s = lock(&state);
             s.store = load_store(&s.dir);
@@ -813,6 +869,7 @@ mod tests {
             dir: std::env::temp_dir(),
             id,
             pending: None,
+            pending_drive: None,
             store: Store {
                 rev: "r".into(),
                 keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone() }],

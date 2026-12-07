@@ -196,7 +196,7 @@ if [ -f /etc/systemd/system/lab-kilit-servis.service ]; then
   systemctl disable --now lab-kilit-servis.service >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/lab-kilit-servis.service
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf /var/lib/lab-kilit
+  rm -rf /var/lib/lab-kilit /var/lib/lab-kilit-drive
 fi
 rm -f /usr/bin/lab-istemci /etc/xdg/autostart/lab-kilit.desktop /etc/lab-kilit/kurulum.json
 rmdir /etc/lab-kilit 2>/dev/null || true

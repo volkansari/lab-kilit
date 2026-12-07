@@ -60,6 +60,10 @@ pub struct Agent {
     info_sent: Option<ClientInfo>,
     /// Son mobil anahtar teklifi: (paket sürümü, zaman)
     offer_sent: Option<(String, Instant)>,
+    /// Son sınıf Drive hesabı teklifi: (paket sürümü, zaman)
+    drive_offer_sent: Option<(String, Instant)>,
+    /// Servisin doğrudan eşitlediği klasörün son durumu (değişince yerel kopya güncellenir)
+    direct_seen: Option<lab_common::models::DriveFolderSync>,
     updating: bool,
     /// Açılışta kilitlenecekti ama kilidi açacak bir anahtar yoktu: anahtar gelince kilitlenir.
     start_lock_pending: bool,
@@ -71,6 +75,8 @@ struct SvcInfo {
     keys: usize,
     /// Servisin korumalı klasöründeki USB anahtar özetleri
     usb: Vec<String>,
+    /// Servisteki sınıf Drive hesabının sürümü (yoksa boş)
+    drive_rev: String,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -427,7 +433,9 @@ fn verify_offline(me: AgentRef, code: String) {
 /// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
 fn refresh_service(me: &AgentRef) {
     let st = match servis::call(&SvcReq::Status) {
-        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, .. }) => Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb }),
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, .. }) => {
+            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev })
+        }
         _ => None,
     };
     {
@@ -440,6 +448,44 @@ fn refresh_service(me: &AgentRef) {
         a.send_info();
     }
     maybe_offer_keys(me);
+    maybe_offer_drive(me);
+}
+
+/// Servisteki sınıf Drive hesabı paneldekinden farklıysa servis panelden şifreli yetkiyi ister.
+/// Panel bu özelliği bilmiyorsa (`drive_rev` yok) teklif gönderilmez.
+fn maybe_offer_drive(me: &AgentRef) {
+    {
+        let mut a = lock(me);
+        if !a.panel_v2() {
+            return;
+        }
+        let Some(rev) = a.cfg.bundle.as_ref().and_then(|b| b.drive_rev.clone()) else { return };
+        match &a.svc {
+            Some(s) if s.drive_rev != rev => {}
+            _ => return,
+        }
+        if a.drive_offer_sent.as_ref().is_some_and(|(r, t)| *r == rev && t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        a.drive_offer_sent = Some((rev, Instant::now()));
+    }
+    let me = me.clone();
+    thread::spawn(move || match servis::call(&SvcReq::DriveOffer) {
+        Ok(SvcResp::Offer(offer)) => lock(&me).send(ToServer::DriveOffer(offer)),
+        Ok(SvcResp::Error(e)) | Err(e) => eprintln!("[lab-istemci] Drive teklifi alınamadı: {e}"),
+        Ok(_) => {}
+    });
+}
+
+fn install_drive_account(me: AgentRef, sealed: SealedKeys) {
+    match servis::call(&SvcReq::DriveInstall(sealed)) {
+        Ok(SvcResp::Ok) => {
+            refresh_service(&me);
+            lock(&me).log("☁ Sınıf Drive hesabı servise kaydedildi (doğrudan eşitleme)".to_string());
+        }
+        Ok(SvcResp::Error(e)) | Err(e) => lock(&me).log(format!("☁ Sınıf Drive hesabı servise kaydedilemedi: {e}")),
+        Ok(_) => {}
+    }
 }
 
 /// Servisin mobil anahtarları yönetimdekilerden farklıysa servis, yönetime imzalı bir teklif
@@ -664,6 +710,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         svc: None,
         info_sent: None,
         offer_sent: None,
+        drive_offer_sent: None,
+        direct_seen: None,
         updating: false,
         start_lock_pending: false,
     }));
@@ -752,6 +800,17 @@ pub fn run(server: Option<String>, group: Option<String>) {
         let me = me.clone();
         thread::spawn(move || loop {
             refresh_service(&me);
+            // Servisin doğrudan eşitlediği sınıf klasörü değiştiyse yerel kopyayı güncelle.
+            let direct = crate::servis_drive::read_shared().and_then(|(l, _)| l.folder);
+            let changed = {
+                let mut a = lock(&me);
+                let changed = a.direct_seen != direct;
+                a.direct_seen = direct;
+                changed
+            };
+            if changed {
+                start_drive_sync(&me);
+            }
             thread::sleep(Duration::from_secs(30));
         });
     }
@@ -779,7 +838,8 @@ fn start_drive_sync(me: &AgentRef) {
             a.drive_again = true;
             return;
         }
-        if a.server_ip.is_none() || a.cfg.bundle.is_none() {
+        // Sunucu yoksa da servisin doğrudan eşitlediği sınıf klasörü kopyalanır.
+        if a.cfg.bundle.is_none() && crate::servis_drive::read_shared().is_none() {
             return;
         }
         a.drive_running = true;
@@ -788,15 +848,17 @@ fn start_drive_sync(me: &AgentRef) {
     thread::spawn(move || {
         let mut retries = 0;
         loop {
-            let job = {
+            let (server, secret, folders) = {
                 let a = lock(&me);
-                match (a.server_ip, a.cfg.bundle.as_ref()) {
-                    (Some(ip), Some(b)) => Some((ip.to_string(), b.lab_secret.clone(), b.drive.clone())),
-                    _ => None,
-                }
+                let b = a.cfg.bundle.as_ref();
+                (
+                    a.server_ip.filter(|_| b.is_some()).map(|ip| ip.to_string()),
+                    b.map(|b| b.lab_secret.clone()).unwrap_or_default(),
+                    b.map(|b| b.drive.clone()).unwrap_or_default(),
+                )
             };
-            let Some((server, secret, folders)) = job else { break };
-            let res = crate::drive_sync::sync(&server, &secret, &folders);
+            let direct = crate::servis_drive::read_shared().and_then(|(l, dir)| l.folder.map(|f| (f, dir)));
+            let res = crate::drive_sync::sync(server.as_deref(), &secret, &folders, direct.as_ref());
             let mut a = lock(&me);
             if !res.updated.is_empty() {
                 a.log(format!("☁ Drive: {} dosya eşitlendi", res.updated.len()));
@@ -892,6 +954,7 @@ fn net_loop(me: AgentRef) {
                 a.welcomed = false;
                 a.info_sent = None;
                 a.offer_sent = None;
+                a.drive_offer_sent = None;
                 a.screen = (0, 0, 0);
                 a.screen_gen += 1;
                 a.desktop_fps = 0;
@@ -1005,6 +1068,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.start_lock_if_keyed(me);
             drop(a);
             maybe_offer_keys(me);
+            maybe_offer_drive(me);
             start_drive_sync(me);
             start_media_sync(me);
         }
@@ -1068,6 +1132,11 @@ fn handle(me: &AgentRef, msg: ToClient) {
             drop(a);
             let me = me.clone();
             thread::spawn(move || install_mobile_keys(me, sealed));
+        }
+        ToClient::DriveCreds(sealed) => {
+            drop(a);
+            let me = me.clone();
+            thread::spawn(move || install_drive_account(me, sealed));
         }
         ToClient::Update { version } => {
             drop(a);

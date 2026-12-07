@@ -256,6 +256,7 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 s.repaint();
             }
             ToServer::MobileOffer(offer) => handle_mobile_offer(&mut s, &id, &hostname, offer),
+            ToServer::DriveOffer(offer) => handle_drive_offer(&mut s, &id, &hostname, offer),
             ToServer::UpdateStatus { done, ok, message } => {
                 if done {
                     s.log(format!("⬆ {hostname}: {message}"));
@@ -329,6 +330,51 @@ fn handle_mobile_offer(s: &mut crate::state::Shared, id: &str, hostname: &str, o
             s.log(format!("📱 {hostname}: çevrimdışı mobil kod anahtarları gönderildi"));
         }
         Err(e) => s.log(format!("⚠ {hostname}: mobil anahtar teklifi reddedildi: {e}")),
+    }
+}
+
+/// Servisin sınıf Drive hesabı teklifi: grubun hesabı (yoksa boş = sil) yalnızca bu servisin
+/// açabileceği biçimde şifrelenir ve panel anahtarıyla imzalanır. Mobil anahtarlardaki gibi servis
+/// kimliği ilk görüşte sabitlenir; değişmişse gönderilmez.
+fn handle_drive_offer(s: &mut crate::state::Shared, id: &str, hostname: &str, offer: lab_common::protocol::MobileOffer) {
+    let group = s.clients.get(id).map(|c| c.group.clone()).unwrap_or_default();
+    let rev = s.data.drive.direct_rev(&group);
+    if offer.rev == rev {
+        return;
+    }
+    let key = lab_common::b64::encode(&offer.service_pub);
+    let pinned = s.data.service_keys.get(id).cloned();
+    if pinned.as_ref().is_some_and(|p| *p != key) {
+        if s.key_conflicts.insert(id.to_string(), key).is_none() {
+            s.log(format!(
+                "⚠ {hostname}: Lab Kilit servisinin kimliği değişmiş; sınıf Drive hesabı gönderilmedi. \
+                 Bilgisayar yeniden kurulduysa Anahtarlar penceresinden onaylayın."
+            ));
+        }
+        return;
+    }
+    let direct = s.data.drive.direct_for(&group).unwrap_or_default();
+    let plain = serde_json::to_vec(&direct).unwrap_or_default();
+    match lab_common::sign::seal(&offer.service_pub, &offer.eph_pub, &offer.sig, &plain) {
+        Ok((eph_pub, data)) => {
+            if pinned.is_none() {
+                s.data.service_keys.insert(id.to_string(), key);
+                s.save();
+            }
+            let usb = Vec::new();
+            let msg = lab_common::sign::panel_message(&offer.eph_pub, &eph_pub, &data, &rev, &usb);
+            let panel_sig = s.panel_id.sign(&msg);
+            let panel_pub = s.panel_id.public();
+            if let Some(tx) = s.clients.get(id).and_then(|c| c.tx.clone()) {
+                let _ = tx.send(ToClient::DriveCreds(SealedKeys { eph_pub, data, rev, usb, panel_pub, panel_sig }));
+            }
+            if direct.refresh_token.is_empty() {
+                s.log(format!("☁ {hostname}: sınıf Drive hesabı servisten kaldırılıyor"));
+            } else {
+                s.log(format!("☁ {hostname}: sınıf Drive hesabı ({}) servise gönderildi", direct.folder_name));
+            }
+        }
+        Err(e) => s.log(format!("⚠ {hostname}: Drive teklifi reddedildi: {e}")),
     }
 }
 

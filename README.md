@@ -359,6 +359,15 @@ Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için b
 
 Bağlantıyı kestiğinizde veya eşitlemeyi kapattığınızda öğrenci bilgisayarlarındaki Drive dosyaları kaldırılır.
 
+**Sınıf hesabıyla doğrudan eşitleme (sunucusuz, isteğe bağlı)**
+- ☁ Drive → **5. Sınıf hesapları** bölümünde bir gruba (ör. `10-A`) ayrı bir Google hesabı ve o hesaptaki bir klasör bağlanır. Hesaba yalnızca **okuma** izni verilir.
+- O gruptaki bilgisayarların Lab Kilit servisi yetkiyi panelden şifreli ve panel imzalı alır. Yetki yalnızca servisin okuyabildiği klasörde saklanır; öğrenci hesabı okuyamaz.
+- Servis klasörü Drive'dan kendisi indirir: yönetim bilgisayarı kapalıyken ya da başka bir ağdayken de çalışır. Dosyalar öğrencinin `LabKilit/Drive/<klasör>` klasörüne kopyalanır.
+- Yönetim üzerinden gelen klasörler de gelmeye devam eder. Aynı klasör iki yoldan da geliyorsa dosya bir kez kopyalanır. Farklı klasörlerin adı aynıysa sınıf hesabınınki "(sınıf hesabı)" ekiyle ayrılır.
+- Hesabı **✖ Kaldır** ile kaldırdığınızda bilgisayarlar bir sonraki bağlantıda hesabı ve bu klasörün dosyalarını siler.
+- Servisin indirdiği dosyalar herkesin okuyabildiği, yalnızca servisin yazabildiği bir klasörde durur (Windows: `%ProgramData%\LabKilit\servis\drive`, Linux: `/var/lib/lab-kilit-drive`).
+- "İndirilince Drive'dan sil" seçeneği sınıf hesaplarına uygulanmaz (salt okuma).
+
 ## Ağ mimarisi
 
 ```

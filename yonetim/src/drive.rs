@@ -8,7 +8,7 @@
 //!   klasör içeriğini istemcilere yapılandırma paketiyle bildirir. İstemciler dosyaları
 //!   yönetimden (TCP 7877) çeker ve ~/LabKilit/Drive/<klasör> altında eşitler.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::net::TcpListener;
@@ -25,10 +25,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::state::{lock, SharedRef};
+pub use lab_common::gdrive::{export_format, plan_entries, RemoteFile};
 
 pub const ROOT_FOLDER_NAME: &str = "Lab Kilit Paylaşım";
 pub const ALL_FOLDER_NAME: &str = "Tüm Sınıflar";
-const SCOPE: &str = "https://www.googleapis.com/auth/drive";
+pub const SCOPE: &str = "https://www.googleapis.com/auth/drive";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
@@ -60,6 +61,51 @@ pub struct DriveConfig {
     pub poll_secs: u32,
     /// Dosya sunucuya indirilince Drive'dan silinsin (çöp kutusuna). Sunucudaki kopya öğrencilere gitmeye devam eder.
     pub delete_after_download: bool,
+    /// Sınıf (grup) hesapları: o gruptaki bilgisayarlar Drive klasörünü panele gerek kalmadan
+    /// doğrudan eşitler (salt okuma). Aynı OAuth istemcisi kullanılır.
+    pub class_accounts: Vec<ClassDrive>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClassDrive {
+    pub group: String,
+    pub email: String,
+    pub refresh_token: String,
+    pub folder_id: String,
+    pub folder_name: String,
+}
+
+impl ClassDrive {
+    pub fn ready(&self) -> bool {
+        !self.refresh_token.is_empty() && !self.folder_id.is_empty()
+    }
+}
+
+impl DriveConfig {
+    /// Grubun doğrudan eşitleme bilgileri (servise şifreli gider); hesap yoksa `None`.
+    pub fn direct_for(&self, group: &str) -> Option<lab_common::protocol::DirectDrive> {
+        if group.is_empty() || self.client_id.trim().is_empty() {
+            return None;
+        }
+        let a = self.class_accounts.iter().find(|a| a.group == group && a.ready())?;
+        Some(lab_common::protocol::DirectDrive {
+            client_id: self.client_id.trim().into(),
+            client_secret: self.client_secret.trim().into(),
+            refresh_token: a.refresh_token.clone(),
+            folder_id: a.folder_id.clone(),
+            folder_name: a.folder_name.clone(),
+            poll_secs: self.poll_secs.max(15),
+        })
+    }
+
+    /// Grubun doğrudan eşitleme sürümü (özet); hesap yoksa boş.
+    pub fn direct_rev(&self, group: &str) -> String {
+        match self.direct_for(group) {
+            None => String::new(),
+            Some(d) => lab_common::crypto::sha256_hex(&serde_json::to_vec(&d).unwrap_or_default())[..16].to_string(),
+        }
+    }
 }
 
 impl Default for DriveConfig {
@@ -76,6 +122,7 @@ impl Default for DriveConfig {
             teachers: Vec::new(),
             poll_secs: 60,
             delete_after_download: false,
+            class_accounts: Vec::new(),
         }
     }
 }
@@ -273,14 +320,6 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
-#[derive(Clone, Debug)]
-pub struct RemoteFile {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub md5: String,
-    pub modified: String,
-}
 
 pub struct DriveApi {
     agent: ureq::Agent,
@@ -521,62 +560,14 @@ impl DriveApi {
 }
 
 /// Google'a özgü dosyaların dışa aktarma biçimi: (MIME, uzantı)
-fn export_format(mime: &str) -> Option<(&'static str, &'static str)> {
-    match mime {
-        "application/vnd.google-apps.document" => {
-            Some(("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"))
-        }
-        "application/vnd.google-apps.spreadsheet" => {
-            Some(("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"))
-        }
-        "application/vnd.google-apps.presentation" => {
-            Some(("application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"))
-        }
-        "application/vnd.google-apps.drawing" => Some(("application/pdf", "pdf")),
-        _ => None,
-    }
-}
 
-/// Uzak dosyalara klasör içinde benzersiz yerel ad ve sürüm etiketi verir.
-/// İndirilemeyen Google türleri (form, kısayol vb.) atlanır.
-pub fn plan_entries(mut remote: Vec<RemoteFile>) -> Vec<(RemoteFile, String, String)> {
-    remote.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
-    let mut used: HashSet<String> = HashSet::new();
-    let mut out = Vec::new();
-    for f in remote {
-        let export = export_format(&f.mime);
-        if f.mime.starts_with("application/vnd.google-apps.") && export.is_none() {
-            continue;
-        }
-        let mut base = sanitize_file_name(&f.name);
-        if let Some((_, ext)) = export {
-            if !base.to_lowercase().ends_with(&format!(".{ext}")) {
-                base = format!("{base}.{ext}");
-            }
-        }
-        // Windows büyük/küçük harf ayırmaz: aynı adlı dosyalara (2), (3) eklenir.
-        let mut name = base.clone();
-        let mut i = 2;
-        while used.contains(&name.to_lowercase()) {
-            let p = Path::new(&base);
-            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-            name = format!("{stem} ({i}){ext}");
-            i += 1;
-        }
-        used.insert(name.to_lowercase());
-        let version = if f.md5.is_empty() { f.modified.clone() } else { f.md5.clone() };
-        out.push((f, name, version));
-    }
-    out
-}
 
 // ---------------------------------------------------------------------------
 // Yetkilendirme (OAuth, yerel geri dönüş adresiyle)
 // ---------------------------------------------------------------------------
 
 /// Tarayıcıda Google girişini açar ve yetkiyi alır. Başarılıysa (refresh_token, e-posta, ad).
-pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &str) -> Result<(String, String, String), String> {
+pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &str, scope: &str) -> Result<(String, String, String), String> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("Yerel port açılamadı: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{port}");
@@ -587,7 +578,7 @@ pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &s
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&code_challenge={}&code_challenge_method=S256&state={}&login_hint={}",
         enc(client_id),
         enc(&redirect),
-        enc(SCOPE),
+        enc(scope),
         enc(&challenge),
         enc(&state),
         enc(email)
@@ -684,6 +675,64 @@ pub fn authorize(sh: &SharedRef, client_id: &str, client_secret: &str, email: &s
 fn agent_revoke(token: &str) -> Result<(), String> {
     crate::http::builder().build().post(REVOKE_URL).send_form(&[("token", token)]).map_err(api_err)?;
     Ok(())
+}
+
+/// Bir sınıfın (grubun) Google hesabını salt okuma izniyle bağlar ve eşitlenecek klasörü ayarlar.
+/// O gruptaki bilgisayarların servisleri yetkiyi şifreli alır ve klasörü doğrudan eşitler.
+pub fn connect_class(sh: &SharedRef, group: &str, email: &str, folder: &str) -> Result<String, String> {
+    let folder_id = parse_folder_id(folder).ok_or("Geçerli bir Drive klasör bağlantısı girin.")?;
+    let cfg = lock(sh).data.drive.clone();
+    if cfg.client_id.trim().is_empty() || cfg.client_secret.trim().is_empty() {
+        return Err("Önce 1. bölümde OAuth istemci kimliğini ve gizli anahtarı girin.".into());
+    }
+    let (refresh, got_email, _) =
+        authorize(sh, cfg.client_id.trim(), cfg.client_secret.trim(), email, lab_common::gdrive::READONLY_SCOPE)?;
+    let mut probe = cfg.clone();
+    probe.refresh_token = refresh.clone();
+    let folder_name = match DriveApi::new(&probe).folder_name(&folder_id) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = agent_revoke(&refresh);
+            return Err(format!("Klasör bu hesapla açılamadı: {e}"));
+        }
+    };
+    let old = {
+        let mut s = lock(sh);
+        let old = s.data.drive.class_accounts.iter().position(|a| a.group == group).map(|i| s.data.drive.class_accounts.remove(i));
+        s.data.drive.class_accounts.push(ClassDrive {
+            group: group.into(),
+            email: got_email.clone(),
+            refresh_token: refresh,
+            folder_id,
+            folder_name: folder_name.clone(),
+        });
+        s.data.drive.class_accounts.sort_by(|a, b| a.group.cmp(&b.group));
+        s.save();
+        s.push_bundles();
+        old
+    };
+    if let Some(o) = old.filter(|o| !o.refresh_token.is_empty()) {
+        let _ = agent_revoke(&o.refresh_token);
+    }
+    Ok(format!("{group}: {got_email} hesabı bağlandı; \"{folder_name}\" klasörü bilgisayarlarda doğrudan eşitlenecek."))
+}
+
+/// Sınıf hesabını kaldırır; o gruptaki servisler hesabı ve doğrudan eşitlenen dosyaları siler.
+pub fn disconnect_class(sh: &SharedRef, group: &str) {
+    let token = {
+        let mut s = lock(sh);
+        let Some(i) = s.data.drive.class_accounts.iter().position(|a| a.group == group) else { return };
+        let a = s.data.drive.class_accounts.remove(i);
+        s.save();
+        s.push_bundles();
+        s.log(format!("☁ {group}: sınıf Drive hesabı kaldırıldı"));
+        a.refresh_token
+    };
+    if !token.is_empty() {
+        thread::spawn(move || {
+            let _ = agent_revoke(&token);
+        });
+    }
 }
 
 /// Bağlantıyı keser ve Google'daki yetkiyi iptal eder.
@@ -941,9 +990,6 @@ pub fn remove_server_copy(sh: &SharedRef, folder_id: &str, name: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn rf(id: &str, name: &str, mime: &str) -> RemoteFile {
-        RemoteFile { id: id.into(), name: name.into(), mime: mime.into(), md5: format!("md5-{id}"), modified: "t".into() }
-    }
 
     #[test]
     fn b64url_rfc7636() {
@@ -984,17 +1030,4 @@ mod tests {
         assert_eq!(kept, vec!["2"]);
     }
 
-    #[test]
-    fn entries_unique_and_exported() {
-        let plan = plan_entries(vec![
-            rf("1", "Ödev.pdf", "application/pdf"),
-            rf("2", "ödev.pdf", "application/pdf"),
-            rf("3", "Ders Notu", "application/vnd.google-apps.document"),
-            rf("4", "Anket", "application/vnd.google-apps.form"),
-            rf("5", "../gizli.txt", "text/plain"),
-        ]);
-        let names: Vec<&str> = plan.iter().map(|(_, n, _)| n.as_str()).collect();
-        assert_eq!(names, vec!["gizli.txt", "Ders Notu.docx", "Ödev.pdf", "ödev (2).pdf"]);
-        assert_eq!(plan[2].2, "md5-1");
-    }
 }

@@ -52,6 +52,9 @@ pub enum ToServer {
     MobileOffer(MobileOffer),
     /// Uzaktan güncellemenin durumu.
     UpdateStatus { done: bool, ok: bool, message: String },
+    // --- 1.8.0 ve sonrası (yalnızca paketteki `drive_rev` doluysa gönderilir) ---
+    /// Servisin sınıf Drive hesabı için imzalı teklifi (panel şifreli yetkiyle yanıtlar).
+    DriveOffer(MobileOffer),
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -95,6 +98,25 @@ pub enum ToClient {
     MobileKeys(SealedKeys),
     /// Bu sürüme güncelle: dosyalar yönetimden `UPDATE_FETCH_FOLDER` klasöründen çekilir.
     Update { version: String },
+    /// Servis için şifrelenmiş sınıf Drive hesabı (`DriveOffer` yanıtı; düz metin [`DirectDrive`]).
+    DriveCreds(SealedKeys),
+}
+
+/// Sınıfın kendi Google Drive hesabı: öğrenci bilgisayarındaki Lab Kilit servisi bu klasörü
+/// yönetim paneline gerek kalmadan doğrudan eşitler (yalnızca okuma izni).
+/// Servise yalnızca şifreli ve panel imzalı gelir; servis klasöründe (öğrenci okuyamaz) saklanır.
+/// `refresh_token` boşsa servis kayıtlı hesabı siler.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DirectDrive {
+    pub client_id: String,
+    pub client_secret: String,
+    pub refresh_token: String,
+    /// Eşitlenecek Drive klasörü
+    pub folder_id: String,
+    pub folder_name: String,
+    /// Drive'ın kontrol aralığı (saniye)
+    pub poll_secs: u32,
 }
 
 /// Uzaktan kontrol olayı. Konumlar ekranın sol üst köşesine göre 0..1 arasıdır.

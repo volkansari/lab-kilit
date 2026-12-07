@@ -283,6 +283,10 @@ pub struct ClientBundle {
     /// Mobil anahtarların sürümü (özet). İstemcideki servisin anahtarları farklıysa servis,
     /// panelden şifreli yeni anahtarları ister (çevrimdışı mobil kod için). Mobil anahtar yoksa boş.
     pub mobile_rev: String,
+    /// Bu bilgisayarın grubunun Drive hesabının sürümü (özet). Servisteki farklıysa servis panelden
+    /// şifreli yetkiyi ister ve klasörü kendisi eşitler. Grubun hesabı yoksa `Some("")`; eski paneller
+    /// göndermez (`None`), o zaman servise teklif yapılmaz.
+    pub drive_rev: Option<String>,
 }
 
 /// İstemcilerin medya dosyalarını çekerken kullandığı klasör adı (`transfer::fetch_file`).

@@ -2196,9 +2196,13 @@ dependencies = [
  "png 0.17.16",
  "rand 0.8.8",
  "ring",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2",
+ "ureq",
+ "webpki-roots 1.0.12",
  "windows-sys 0.59.0",
 ]
 
