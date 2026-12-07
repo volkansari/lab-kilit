@@ -77,6 +77,8 @@ struct SvcInfo {
     usb: Vec<String>,
     /// Servisteki sınıf Drive hesabının sürümü (yoksa boş)
     drive_rev: String,
+    /// Servisin kalıcı açık anahtarı (uzaktan kaldırma için panele bildirilir)
+    service_pub: Vec<u8>,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -203,6 +205,7 @@ impl Agent {
             service: self.svc.is_some(),
             mobile_keys: self.svc.as_ref().map_or(0, |s| s.keys),
             control_error: crate::input::unavailable(),
+            service_pub: self.svc.as_ref().map(|s| s.service_pub.clone()).unwrap_or_default(),
         }
     }
 
@@ -433,8 +436,8 @@ fn verify_offline(me: AgentRef, code: String) {
 /// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
 fn refresh_service(me: &AgentRef) {
     let st = match servis::call(&SvcReq::Status) {
-        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, .. }) => {
-            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev })
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, service_pub, .. }) => {
+            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev, service_pub })
         }
         _ => None,
     };
@@ -1137,6 +1140,21 @@ fn handle(me: &AgentRef, msg: ToClient) {
             drop(a);
             let me = me.clone();
             thread::spawn(move || install_drive_account(me, sealed));
+        }
+        ToClient::Uninstall { unix, sig } => {
+            drop(a);
+            let me = me.clone();
+            // Servis imzayı doğrular ve kaldırmayı başlatır; sonuç panele bildirilir.
+            thread::spawn(move || {
+                let (ok, message) = match servis::call(&SvcReq::Uninstall { unix, sig }) {
+                    Ok(SvcResp::Ok) => (true, "Lab Kilit bu bilgisayardan kaldırılıyor.".to_string()),
+                    Ok(SvcResp::Error(e)) | Err(e) => (false, format!("Kaldırılamadı: {e}")),
+                    Ok(_) => (false, "Kaldırılamadı: beklenmeyen servis yanıtı".to_string()),
+                };
+                let a = lock(&me);
+                a.log(format!("🗑 {message}"));
+                a.send(ToServer::UpdateStatus { done: true, ok, message });
+            });
         }
         ToClient::Update { version } => {
             drop(a);

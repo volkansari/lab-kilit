@@ -35,6 +35,7 @@ enum Action {
     Group(Vec<String>),
     SendFile(Vec<String>),
     Power(PowerAction, Vec<String>),
+    Uninstall(Vec<String>),
     Remove(String),
     Desktop(String),
 }
@@ -72,6 +73,8 @@ pub struct App {
     group_dlg: Option<GroupDlg>,
     msg_dlg: Option<MsgDlg>,
     confirm: Option<(PowerAction, Vec<String>)>,
+    /// Lab Kilit'i kaldırma onayı bekleyen bilgisayarlar
+    uninstall_confirm: Option<Vec<String>>,
     toast: Option<(String, Instant)>,
     local_ip: String,
     login: crate::win_login::LoginGate,
@@ -108,6 +111,7 @@ impl App {
             group_dlg: None,
             msg_dlg: None,
             confirm: None,
+            uninstall_confirm: None,
             toast: None,
             local_ip: lab_common::net::local_ip().map(|i| i.to_string()).unwrap_or_else(|| "?".into()),
             login: crate::win_login::LoginGate::new(&sh),
@@ -304,6 +308,13 @@ impl App {
                         if ui.button("🔌 Kapat").clicked() {
                             actions.push(Action::Power(PowerAction::Shutdown, sel.clone()));
                         }
+                        if ui
+                            .button(RichText::new("🗑 Programı Kaldır").color(Color32::from_rgb(180, 30, 30)))
+                            .on_hover_text("Lab Kilit'i seçilen bilgisayarlardan kaldırır")
+                            .clicked()
+                        {
+                            actions.push(Action::Uninstall(sel.clone()));
+                        }
                     });
                     if !has {
                         ui.weak("(işlem için bilgisayar kartlarına tıklayarak seçin; çift tıklama: uzak masaüstü)");
@@ -430,6 +441,7 @@ impl App {
                 self.transfer.open = true;
             }
             Action::Power(p, ids) => self.confirm = Some((p, ids)),
+            Action::Uninstall(ids) => self.uninstall_confirm = Some(ids),
             Action::Desktop(id) => self.desktop.open_for(&self.sh, id),
             Action::Remove(id) => {
                 let mut s = lock(&self.sh);
@@ -529,6 +541,38 @@ impl App {
             });
             if !open || done {
                 self.confirm = None;
+            }
+        }
+
+        // Programı kaldırma onayı
+        let mut done = false;
+        if let Some(ids) = &self.uninstall_confirm {
+            let mut open = true;
+            dialog(ctx, "Programı kaldır", &mut open, [420.0, 190.0]).show(ctx, |ui| {
+                ui.label(format!(
+                    "Lab Kilit {} bilgisayardan kaldırılacak. Bu bilgisayarlar artık kilitlenemez ve yönetilemez; \
+                     yeniden kurmak için kurulum paketi gerekir. Emin misiniz?",
+                    ids.len()
+                ));
+                ui.weak("Komut bu panelin anahtarıyla imzalanır; bilgisayardaki Lab Kilit servisi doğrulayıp kaldırır.");
+                ui.add_space(8.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(RichText::new("Evet, kaldır").color(Color32::from_rgb(180, 30, 30))).clicked() {
+                        let (n, skipped) = lock(&self.sh).uninstall(ids);
+                        let mut text = format!("{n} bilgisayara kaldırma komutu gönderildi");
+                        if !skipped.is_empty() {
+                            text.push_str(&format!(". Gönderilemedi: {}", skipped.join("; ")));
+                        }
+                        self.toast = Some((text, Instant::now()));
+                        done = true;
+                    }
+                    if ui.button("Vazgeç").clicked() {
+                        done = true;
+                    }
+                });
+            });
+            if !open || done {
+                self.uninstall_confirm = None;
             }
         }
 

@@ -127,7 +127,7 @@ fn plan<'a>(
 ) -> Vec<(&'a DriveFolderSync, String, Vec<(&'a lab_common::models::DriveFileInfo, Source<'a>)>)> {
     let mut out = Vec::new();
     for folder in folders {
-        let files = folder
+        let files: Vec<(&lab_common::models::DriveFileInfo, Source)> = folder
             .files
             .iter()
             .map(|f| {

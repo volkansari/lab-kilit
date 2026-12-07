@@ -44,6 +44,8 @@ pub enum SvcReq {
     DriveOffer,
     /// Panelden gelen şifreli sınıf Drive hesabı (düz metin `DirectDrive`; boşsa hesap silinir).
     DriveInstall(SealedKeys),
+    /// Panelin imzaladığı uzaktan kaldırma komutu (bkz. `sign::check_uninstall`).
+    Uninstall { unix: i64, sig: Vec<u8> },
 }
 
 /// Servis -> ajan
@@ -59,6 +61,9 @@ pub enum SvcResp {
         /// Sınıf Drive hesabının sürümü (yoksa boş)
         #[serde(default)]
         drive_rev: String,
+        /// Servisin kalıcı açık anahtarı (panel uzaktan kaldırma komutunu buna imzalar)
+        #[serde(default)]
+        service_pub: Vec<u8>,
     },
     Offer(MobileOffer),
     Ok,
@@ -397,6 +402,7 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                 mobile_keys: s.store.keys.len(),
                 usb: s.store.usb.clone(),
                 drive_rev: crate::servis_drive::account_rev(&s.dir),
+                service_pub: s.id.public(),
             }
         }
         SvcReq::MobileOffer => {
@@ -442,6 +448,19 @@ fn handle(state: StateRef, mut stream: TcpStream) {
             }
         }
         SvcReq::MobileVerify { code } => lock(&state).verify(&code),
+        SvcReq::Uninstall { unix, sig } => {
+            let s = lock(&state);
+            match sign::check_uninstall(s.panel_pub.as_deref(), &s.id.public(), unix, totp::unix_now(), &sig).and_then(|()| uninstall()) {
+                Ok(()) => {
+                    eprintln!("[lab-kilit-servis] Yönetim panelinin isteğiyle Lab Kilit kaldırılıyor");
+                    SvcResp::Ok
+                }
+                Err(e) => {
+                    eprintln!("[lab-kilit-servis] Kaldırma reddedildi: {e}");
+                    SvcResp::Error(e)
+                }
+            }
+        }
         SvcReq::DriveOffer => {
             let mut s = lock(&state);
             match sign::make_offer(&s.id) {
@@ -588,6 +607,47 @@ fn install(_dir: &Path, file: &Path, version: &str) -> Result<(String, bool), St
     Ok((format!("{version} sürümü kuruldu."), true))
 }
 
+/// Lab Kilit istemcisini kaldırır (panelin imzalı isteğiyle). Kaldırma bu servisi de durdurduğu için
+/// servisten bağımsız bir süreçte, birkaç saniye sonra başlar; yanıt önce panele ulaşsın.
+#[cfg(not(windows))]
+fn uninstall() -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let deb = Command::new("dpkg-query")
+        .args(["-W", "-f=${Status}", "lab-istemci"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("install ok installed"));
+    let script = if deb {
+        "sleep 3; DEBIAN_FRONTEND=noninteractive apt-get purge -y lab-istemci || dpkg --purge lab-istemci".to_string()
+    } else {
+        // kur.sh ile kurulmuş: paketteki kaldir.sh'nin adımları
+        let path = Path::new("/var/tmp/lab-kilit-kaldir.sh");
+        fs::write(path, lab_common::kurulum::linux_uninstall_script()).map_err(|e| format!("Kaldırma betiği yazılamadı: {e}"))?;
+        format!("sleep 3; sh {0}; rm -f {0}", path.display())
+    };
+    // systemd-run: servis durdurulunca kaldırma işlemi de sonlanmasın (servisin cgroup'u dışında çalışır).
+    let ok = Command::new("systemd-run")
+        .args(["--collect", "--unit=lab-kilit-kaldir", "/bin/sh", "-c", &script])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        return Ok(());
+    }
+    Command::new("setsid")
+        .args(["/bin/sh", "-c", &script])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Kaldırma başlatılamadı: {e}"))
+}
+
+#[cfg(windows)]
+fn uninstall() -> Result<(), String> {
+    win::run_uninstall()
+}
+
 #[cfg(windows)]
 fn install(dir: &Path, file: &Path, version: &str) -> Result<(String, bool), String> {
     win::run_installer(dir, file, version)?;
@@ -716,6 +776,45 @@ mod win {
             .or_else(|_| Command::new(file).args(args).creation_flags(CREATE_NO_WINDOW).spawn())
             .map(|_| ())
             .map_err(|e| format!("Kurulum programı başlatılamadı: {e}"))
+    }
+
+    /// Uzaktan kaldırma: kurulum programıyla kurulduysa onun kaldırıcısı (Programlar listesinden de
+    /// silinir), panelin kurulum paketiyle (kur.bat) kurulduysa kaldir.bat adımları çalışır.
+    pub fn run_uninstall() -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let dir = exe.parent().ok_or("Program klasörü bulunamadı")?.to_path_buf();
+        // Öğretmen bilgisayarında panel de kuruluysa kaldırıcı onu da siler: uzaktan yapılmaz.
+        if dir.join("lab-yonetim.exe").is_file() {
+            return Err("Bu bilgisayarda yönetim paneli de kurulu; uzaktan kaldırılmadı. Programlar listesinden kaldırın.".into());
+        }
+        let flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB;
+        let unins = dir.join("unins000.exe");
+        let (prog, args): (PathBuf, Vec<String>) = if unins.is_file() {
+            (unins, vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()])
+        } else {
+            // kaldir.bat: yönetici denetimi ve "pause" satırları olmadan, bu klasör için.
+            let script: String = lab_common::kurulum::windows_uninstall_script()
+                .lines()
+                .skip_while(|l| !l.starts_with("set \"HEDEF="))
+                .skip(1)
+                .filter(|l| l.trim() != "pause")
+                .map(|l| format!("{l}\r\n"))
+                .collect();
+            let body = format!(
+                "@echo off\r\nping -n 4 127.0.0.1 >nul\r\nset \"HEDEF={}\"\r\n{script}",
+                dir.display()
+            );
+            let bat = std::env::temp_dir().join("lab-kilit-kaldir.bat");
+            fs::write(&bat, body).map_err(|e| format!("Kaldırma betiği yazılamadı: {e}"))?;
+            (PathBuf::from("cmd.exe"), vec!["/c".into(), bat.to_string_lossy().to_string()])
+        };
+        Command::new(&prog)
+            .args(&args)
+            .creation_flags(flags)
+            .spawn()
+            .or_else(|_| Command::new(&prog).args(&args).creation_flags(CREATE_NO_WINDOW).spawn())
+            .map(|_| ())
+            .map_err(|e| format!("Kaldırma başlatılamadı: {e}"))
     }
 
     /// Uzaktan güncellemeyle kurulduysa (işaret dosyası), kurulumun kapattığı istemciyi oturumdaki

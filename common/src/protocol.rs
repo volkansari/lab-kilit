@@ -7,6 +7,9 @@ use crate::models::{ClientBundle, PeerInfo, PowerAction};
 /// panel ve istemci bu mesajları yalnızca karşı taraf en az bu sürümdeyse gönderir.
 pub const PROTOCOL_V2: &str = "1.6.0";
 
+/// Uzaktan kaldırma ve sınıf Drive hesabı mesajlarını anlayan en eski sürüm.
+pub const PROTOCOL_V3: &str = "1.8.0";
+
 /// İstemciden yönetim paneline giden mesajlar.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ToServer {
@@ -67,6 +70,9 @@ pub struct ClientInfo {
     pub mobile_keys: usize,
     /// Uzaktan kontrol (fare/klavye) kullanılabilir mi; değilse nedeni.
     pub control_error: Option<String>,
+    /// Servisin kalıcı Ed25519 açık anahtarı (uzaktan kaldırma komutu buna imzalanır).
+    #[serde(with = "crate::b64")]
+    pub service_pub: Vec<u8>,
 }
 
 /// Yönetim panelinden istemciye giden mesajlar.
@@ -100,6 +106,13 @@ pub enum ToClient {
     Update { version: String },
     /// Servis için şifrelenmiş sınıf Drive hesabı (`DriveOffer` yanıtı; düz metin [`DirectDrive`]).
     DriveCreds(SealedKeys),
+    /// Lab Kilit'i bu bilgisayardan kaldır (yalnızca istemci [`PROTOCOL_V3`]+ ise gönderilir).
+    /// İmza: [`crate::sign::uninstall_message`] (servis kimliği + zaman); servis doğrular.
+    Uninstall {
+        unix: i64,
+        #[serde(with = "crate::b64")]
+        sig: Vec<u8>,
+    },
 }
 
 /// Sınıfın kendi Google Drive hesabı: öğrenci bilgisayarındaki Lab Kilit servisi bu klasörü
