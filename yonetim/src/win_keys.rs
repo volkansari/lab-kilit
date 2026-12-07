@@ -73,7 +73,35 @@ pub struct KeysWin {
     new_mobile: Option<(String, String)>,
     /// Listede anahtarı gösterilen mobil anahtarın kimliği
     reveal: Option<u64>,
+    /// Açık QR penceresi: (öğretmen, QR görüntüsü)
+    qr: Option<(String, egui::TextureHandle)>,
     msg: Option<(bool, String)>,
+}
+
+/// Mobil anahtarın QR kodunu (bkz. [`totp::key_uri`]) ekranda okunacak büyüklükte bir görüntüye çevirir.
+fn qr_texture(ctx: &egui::Context, teacher: &str, secret: &str) -> Option<egui::TextureHandle> {
+    use qrcode::{Color, EcLevel, QrCode};
+    let code = QrCode::with_error_correction_level(totp::key_uri(teacher, secret), EcLevel::M).ok()?;
+    let n = code.width();
+    let colors = code.to_colors();
+    const QUIET: usize = 4; // QR standardının istediği beyaz kenar (modül)
+    const SCALE: usize = 8;
+    let side = (n + 2 * QUIET) * SCALE;
+    let mut img = egui::ColorImage::new([side, side], Color32::WHITE);
+    for y in 0..n {
+        for x in 0..n {
+            if colors[y * n + x] == Color::Dark {
+                for dy in 0..SCALE {
+                    let row = ((y + QUIET) * SCALE + dy) * side;
+                    for dx in 0..SCALE {
+                        img.pixels[row + (x + QUIET) * SCALE + dx] = Color32::BLACK;
+                    }
+                }
+            }
+        }
+    }
+    // Keskin kenarlar için büyütmede en yakın komşu.
+    Some(ctx.load_texture("mobil-anahtar-qr", img, egui::TextureOptions::NEAREST))
 }
 
 impl KeysWin {
@@ -118,6 +146,39 @@ impl KeysWin {
             key_conflicts(ui, sh);
         });
         self.open = open && self.open;
+        if !self.open {
+            self.qr = None;
+        }
+        self.show_qr(ctx);
+    }
+
+    fn open_qr(&mut self, ctx: &egui::Context, teacher: &str, secret: &str) {
+        match qr_texture(ctx, teacher, secret) {
+            Some(tex) => self.qr = Some((teacher.to_string(), tex)),
+            None => self.msg = Some((false, "QR kod oluşturulamadı.".into())),
+        }
+    }
+
+    fn show_qr(&mut self, ctx: &egui::Context) {
+        let Some((teacher, tex)) = &self.qr else { return };
+        let mut open = true;
+        dialog(ctx, "Mobil Anahtar QR Kodu", &mut open, [380.0, 470.0]).resizable(false).show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(teacher).strong().size(16.0));
+                ui.add_space(6.0);
+                ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(300.0, 300.0)));
+                ui.add_space(6.0);
+                ui.label("Öğretmen, Lab Kilit Mobil uygulamasında \"Anahtar ekle → QR kodu okut\" ile bu kodu okutur; anahtar telefona kaydedilir.");
+                ui.add_space(4.0);
+                ui.colored_label(
+                    Color32::from_rgb(190, 110, 20),
+                    "⚠ QR kod anahtarın kendisidir. Projeksiyonda veya öğrencilerin görebileceği bir ekranda göstermeyin.",
+                );
+            });
+        });
+        if !open {
+            self.qr = None;
+        }
     }
 
     fn usb_tab(&mut self, ui: &mut egui::Ui, sh: &SharedRef) {
@@ -226,9 +287,11 @@ impl KeysWin {
             "Öğretmene özel bir mobil anahtar (şifre) üretilir. Öğretmen bu anahtarı telefonundaki \
              \"Lab Kilit Mobil\" uygulamasına bir kez girer; uygulama her 30 saniyede değişen 5 haneli bir kod gösterir. \
              Kilit ekranındaki \"Mobil Kod\" alanına bu kod yazılınca kilit açılır.\n\
-             Kodu yönetim bilgisayarı doğrular: bu yüzden kodla açma, öğrenci bilgisayarı sunucuya bağlıyken çalışır. \
-             Telefonun ve bu bilgisayarın saati doğru olmalıdır.",
+             Anahtarı elle yazmak yerine \"QR kodu göster\" ile telefona okutabilirsiniz.\n\
+             Kod, yönetim bilgisayarına bağlı olmayan öğrenci bilgisayarlarında da çalışır. \
+             Telefonun, bu bilgisayarın ve öğrenci bilgisayarlarının saati doğru olmalıdır.",
         );
+        let mut want_qr = None;
         if let Some((teacher, secret)) = &self.new_mobile {
             ui.add_space(8.0);
             egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
@@ -240,12 +303,18 @@ impl KeysWin {
                         if ui.button("📋 Kopyala").clicked() {
                             ui.ctx().copy_text(secret.clone());
                         }
+                        if ui.button("🔳 QR kodu göster").clicked() {
+                            want_qr = Some((teacher.clone(), secret.clone()));
+                        }
                         ui.label(format!("Şu anki kod: {}", totp::code_at(secret, totp::step_of(totp::unix_now()))));
                     });
                     ui.weak("Uygulamadaki kod ile buradaki kodun aynı olduğunu kontrol edin.");
                 });
             });
             ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        if let Some((teacher, secret)) = want_qr {
+            self.open_qr(ui.ctx(), &teacher, &secret);
         }
         status_line(ui, &self.msg);
         ui.separator();
@@ -289,6 +358,7 @@ impl KeysWin {
             return;
         }
         let mut delete = None;
+        let mut want_qr = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Grid::new("keylist").striped(true).num_columns(4).min_col_width(90.0).show(ui, |ui| {
                 for h in ["Öğretmen", "Tür", "Oluşturulma", ""] {
@@ -305,10 +375,13 @@ impl KeysWin {
                     };
                     ui.label(k.created.format("%d.%m.%Y %H:%M").to_string());
                     ui.horizontal(|ui| {
-                        if matches!(k.kind, KeyKind::Mobile { .. }) {
+                        if let KeyKind::Mobile { secret } = &k.kind {
                             let showing = self.reveal == Some(k.id);
                             if ui.button(if showing { "🙈 Gizle" } else { "👁 Göster" }).clicked() {
                                 self.reveal = if showing { None } else { Some(k.id) };
+                            }
+                            if ui.button("🔳 QR kodu göster").on_hover_text("Öğretmen telefonuna okutarak anahtarı ekler").clicked() {
+                                want_qr = Some((k.teacher.clone(), secret.clone()));
                             }
                         }
                         if ui.button("🗑 Sil").clicked() {
@@ -319,9 +392,13 @@ impl KeysWin {
                 }
             });
         });
+        if let Some((teacher, secret)) = want_qr {
+            self.open_qr(ui.ctx(), &teacher, &secret);
+        }
         if let Some(id) = delete {
             let mut s = lock(sh);
             s.data.keys.retain(|k| k.id != id);
+            self.qr = None;
             s.save();
             s.push_bundles();
             self.msg = Some((true, "Anahtar silindi.".into()));

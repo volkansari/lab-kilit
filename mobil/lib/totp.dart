@@ -60,6 +60,29 @@ bool isValidSecret(String s) {
   return n.length == 16 && n.split('').every(secretAlphabet.contains);
 }
 
+/// Yönetim panelinin gösterdiği QR kodu çözer (bkz. `common/src/totp.rs`: `key_uri`):
+/// `labkilit://anahtar?ad=<öğretmen>&k=<ABCD-EFGH-JKLM-NPQR>`.
+/// Yalnızca anahtar yazılı bir QR kod da kabul edilir (ad boş döner).
+/// Lab Kilit anahtarı değilse null döner.
+({String name, String secret})? parseKeyUri(String raw) {
+  final text = raw.trim();
+  if (text.toLowerCase().startsWith('labkilit:')) {
+    final Uri uri;
+    try {
+      uri = Uri.parse(text);
+    } catch (_) {
+      return null;
+    }
+    final secret = uri.queryParameters['k'] ?? '';
+    if (!isValidSecret(secret)) return null;
+    return (name: (uri.queryParameters['ad'] ?? '').trim(), secret: formatSecret(secret));
+  }
+  if (text.length <= 24 && isValidSecret(text)) {
+    return (name: '', secret: formatSecret(text));
+  }
+  return null;
+}
+
 String codeAt(String secret, int step) {
   final key = ascii.encode(normalizeSecret(secret));
   final msg = Uint8List(8);
