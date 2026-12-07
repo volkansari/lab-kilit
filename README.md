@@ -89,9 +89,23 @@ iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 ### Yönetim panelinden öğrenci kurulum paketi
 
 Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar:
-`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
-Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler.
-Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir. Yönetim bilgisayarının güvenlik duvarı kuralları da tek tıkla (yönetici onayıyla) eklenebilir.
+`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.json`, `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
+Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca Lab Kilit servisini, güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler. Linux'ta `sudo sh kur.sh` Lab Kilit servisini de kurar.
+
+**Anahtarlar pakette.** `anahtarlar.json` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır.
+
+> ⚠ Anahtarlar eklenmiş paket, tüm öğretmenlerin mobil anahtarlarını içerir. Paketi (USB bellek, paylaşım klasörü) öğrencilerin erişemeyeceği bir yerde saklayın.
+
+Kilit açma anahtarı tanımlı olmayan bir bilgisayar açılışta kilitlenmez ve "Kilit anahtarı tanımlı değil" uyarısı gösterir. Anahtar geldiğinde (yönetime bağlanınca ya da paketten) kilit kendiliğinden devreye girer.
+
+Aynı pencerede sessiz kurulum komutu hazır olarak gösterilir; paket oluşturulduysa komuta anahtar dosyası da eklenir (Windows `/ANAHTARLAR=<dosya>`, Linux `--anahtarlar <dosya>`). Yönetim bilgisayarının güvenlik duvarı kuralları da tek tıkla (yönetici onayıyla) eklenebilir.
+
+### Otomatik giriş (öğrenci bilgisayarı şifre sormadan açılır)
+
+Öğrenci kurulumunda işletim sistemi varsayılan olarak şifre sormadan oturum açacak şekilde ayarlanır; ekranı Lab Kilit korur. Lab Kilit kaldırılınca eski hâline döner.
+
+- **Windows kurulum programı:** "Otomatik giriş" sayfasında hesap ve şifre sorulur. Şifre doğrulanır ve kayıt defterine düz metin yazılmaz, Windows'un korumalı LSA deposunda saklanır. Sessiz kurulum: `/OTOMATIKGIRIS=1 /OTOMATIKGIRISKULLANICI=ogrenci /OTOMATIKGIRISSIFRE=...` (kapatmak için `/OTOMATIKGIRIS=0`). Panelden yapılan uzaktan güncellemeler bu ayara dokunmaz. Elle: `lab-kilit-servis.exe otomatik-giris-kur <kullanıcı>` (şifre `LABKILIT_OTOMATIK_GIRIS_SIFRE` ortam değişkeninden), `otomatik-giris-kaldir`.
+- **Linux kurulum programı (.run):** LightDM, GDM ve SDDM desteklenir. Varsayılan hesap kurulumu `sudo` ile çalıştıran kullanıcıdır. `--otomatik-giris [kullanıcı]`, `--otomatik-giris-yok`, `--otomatik-giris-kaldir`.
 
 ### Linux kurulum programı (Debian / Ubuntu / Pardus, önerilen)
 
@@ -232,6 +246,10 @@ Servis yalnızca `127.0.0.1:7882` üzerinden istemci ajanına hizmet verir ve ik
 
   Yönetim bilgisayarına ulaşılamazken girilen kodu servis doğrular. Aynı kod bir bilgisayarda bir kez geçer ve dakikada en fazla 5 hatalı deneme kabul edilir.
 
+- **Panel imzası.** Yönetim panelinin de kalıcı bir imza anahtarı vardır (`panel.key`, panelin veri klasöründe). Panel her anahtar paketini imzalar. Servis panelin açık anahtarını sabitler: kurulum paketinden (`anahtarlar.json`), yoksa 1.6'dan yükseltilen bilgisayarlarda ilk imzalı paketten. Sonra yalnızca o panelin imzaladığı paketleri kabul eder; öğrenci servise kendi anahtarını yükleyemez, öğretmen anahtarlarını silemez. USB anahtar özetleri de bu imzalı paketle servise gider ve korumalı klasörde saklanır.
+
+Yönetim paneli başka bir bilgisayara taşınırsa `panel.key` dosyasını da taşıyın. Taşınamadıysa öğrenci bilgisayarları yeni panelin paketlerini reddeder: yeni panelden kurulum paketi oluşturup kurun ya da öğrenci bilgisayarında yönetici olarak `lab-istemci panel-sifirla` (Windows: `"C:\Program Files\LabKilit\lab-kilit-servis.exe" panel-sifirla`) çalıştırın.
+
 Bir bilgisayar yeniden kurulursa servisin kimliği değişir. Panel bu durumda mobil anahtarları göndermez ve günlüğe uyarı yazar. Yönetici **🔑 Anahtarlar** penceresinin altından yeni kimliği onaylar.
 
 Silinen bir mobil anahtar, çevrimdışı bilgisayarlardan ancak yönetime yeniden bağlandıklarında kalkar.
@@ -366,7 +384,8 @@ Bu yazılım kullanıcı oturumunda çalışan bir **sınıf yönetim aracıdır
 - Ctrl+Alt+Del hiçbir uygulama tarafından engellenemez. Bu yüzden kilitliyken Görev Yöneticisi kapatılır ve kilit ekranı kapatılırsa ajan onu hemen yeniden açar.
 - İstemci yapılandırma dosyası öğrencinin yazabildiği bir yerdeyse değiştirilebilir. Okul ortamında `LABKILIT_DATA` değişkenini, yalnızca yöneticinin yazabildiği bir klasöre (ör. `C:\ProgramData\LabKilit`) yönlendirin.
 - Ağ trafiği şifrelenmez (yerel okul ağı için tasarlanmıştır). Şifreler ağda dolaşmaz, ancak laboratuvar anahtarı açık gönderilir.
-- Sunucu kapalıyken kilit USB anahtarla ya da mobil kodla açılabilir. Mobil kod için Lab Kilit servisinin anahtarları daha önce yönetimden almış olması gerekir.
+- Sunucu kapalıyken kilit USB anahtarla ya da mobil kodla açılabilir. Bunun için Lab Kilit servisinin anahtarları yönetimden ya da kurulum paketinden almış olması gerekir.
+- İstemci ajanı yönetim panelinin kimliğini doğrulamaz: aynı ağda sahte bir "yönetim" çalıştıran biri bilgisayarlara kilit/aç komutu gönderebilir. Anahtar paketleri ve uzaktan güncelleme imzalı olduğu için bu yolla anahtar yüklenemez ve program kurdurulamaz.
 - Uzak masaüstü kontrolü, öğrenci oturumunda çalışan ajan üzerinden yapılır. Yönetici yetkisi isteyen pencereler (UAC onayı) ve Ctrl+Alt+Del uzaktan kontrol edilemez.
 - Laboratuvar protokolü kimlik doğrulaması yapmaz; yerel ağa güvenilir. Uzaktan güncellemenin imzalı olması bu yüzden zorunludur. İmza anahtarı GitHub deposunda `LABKILIT_SIGNING_KEY` gizli değeridir; kaybedilirse yeni anahtar ve yeni açık anahtarlı bir sürümün elle kurulması gerekir.
 - Yoklama modülü bu sürümde yoktur.
