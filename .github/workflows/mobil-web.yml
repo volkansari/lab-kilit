@@ -50,13 +50,11 @@ jobs:
           # CanvasKit sitenin içinden yüklensin (CDN'e bağlı kalmasın, çevrimdışı çalışsın).
           flutter build web --release --no-web-resources-cdn --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION"
           # Kendi index.html / service worker dosyalarımız kullanılmış olmalı.
-          grep -q "sw.js" build/web/index.html
+          grep -q "sw.js" build/web/index.html || { echo "::error::index.html sw.js içermiyor"; exit 1; }
+          grep -q "_flutter.loader.load()" build/web/flutter_bootstrap.js || { echo "::error::Özel flutter_bootstrap.js kullanılmadı"; exit 1; }
           test -f build/web/sw.js
           test -f build/web/manifest.json
           ls build/web/canvaskit/*.wasm
-          if grep -q "flutter_service_worker" build/web/flutter_bootstrap.js; then
-            echo "::error::Flutter service worker kapatılamadı"; exit 1
-          fi
           mkdir -p ../dist
           (cd build/web && zip -qr "../../../dist/LabKilitMobil-web-$VERSION.zip" .)
           cd ../dist && sha256sum *.zip > WEB-SHA256SUMS.txt

@@ -201,8 +201,8 @@ jobs:
         working-directory: mobil
         run: |
           flutter build web --release --no-web-resources-cdn --dart-define=APP_VERSION=0.0.0
-          grep -q "sw.js" build/web/index.html
-          if grep -q "flutter_service_worker" build/web/flutter_bootstrap.js; then exit 1; fi
+          grep -q "sw.js" build/web/index.html || { echo "::error::index.html sw.js içermiyor"; exit 1; }
+          grep -q "_flutter.loader.load()" build/web/flutter_bootstrap.js || { echo "::error::Özel flutter_bootstrap.js kullanılmadı"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: lab-kilit-mobil-web-ci
