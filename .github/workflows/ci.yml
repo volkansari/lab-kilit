@@ -197,6 +197,17 @@ jobs:
       - name: Test
         working-directory: mobil
         run: flutter test
+      - name: Build web
+        working-directory: mobil
+        run: |
+          flutter build web --release --no-web-resources-cdn --dart-define=APP_VERSION=0.0.0
+          grep -q "sw.js" build/web/index.html
+          if grep -q "flutter_service_worker" build/web/flutter_bootstrap.js; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-mobil-web-ci
+          path: mobil/build/web
+          retention-days: 7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

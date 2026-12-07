@@ -1,0 +1,84 @@
+name: Lab Kilit Mobil (web)
+
+# Mobil anahtarın web sürümü (Flutter web, PWA). Sürüm yayınında deb-release.yml tarafından çağrılır;
+# elle de çalıştırılabilir. FIREBASE_SERVICE_ACCOUNT gizli değeri tanımlıysa Firebase Hosting'e de yüklenir
+# (proje: mobil/.firebaserc). Tanımlı değilse yalnızca zip üretilir; elle yükleme için README'ye bakın.
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Firebase Hosting'e yükle"
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+      deploy:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    name: Build Lab Kilit Mobil (web)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Flutter project
+        run: sh mobil/hazirla.sh
+
+      - name: Build web
+        working-directory: mobil
+        env:
+          VERSION_IN: ${{ inputs.version }}
+        run: |
+          VERSION="${VERSION_IN#v}"
+          [ -n "$VERSION" ] || VERSION=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          # CanvasKit sitenin içinden yüklensin (CDN'e bağlı kalmasın, çevrimdışı çalışsın).
+          flutter build web --release --no-web-resources-cdn --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION"
+          # Kendi index.html / service worker dosyalarımız kullanılmış olmalı.
+          grep -q "sw.js" build/web/index.html
+          test -f build/web/sw.js
+          test -f build/web/manifest.json
+          ls build/web/canvaskit/*.wasm
+          if grep -q "flutter_service_worker" build/web/flutter_bootstrap.js; then
+            echo "::error::Flutter service worker kapatılamadı"; exit 1
+          fi
+          mkdir -p ../dist
+          (cd build/web && zip -qr "../../../dist/LabKilitMobil-web-$VERSION.zip" .)
+          cd ../dist && sha256sum *.zip > WEB-SHA256SUMS.txt
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-mobil-web
+          path: dist/*
+
+      - name: Deploy to Firebase Hosting
+        if: ${{ inputs.deploy }}
+        working-directory: mobil
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::notice::FIREBASE_SERVICE_ACCOUNT tanımlı değil; Firebase'e yüklenmedi (zip yayında)."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
+          npx --yes firebase-tools@14 deploy --only hosting --non-interactive
+          rm -f "$RUNNER_TEMP/firebase.json"
