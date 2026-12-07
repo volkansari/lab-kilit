@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "labkilit-mobil",
+    "site": "labkilit",
     "public": "build/web",
     "ignore": ["firebase.json", "**/.*"],
     "headers": [
