@@ -265,6 +265,14 @@ lab-yonetim --konsol
 > mobil Ayşe Yılmaz
 ```
 
+### Yönetim paneli şifresi
+Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karakter). Sonraki açılışlarda bu şifre sorulur; 5 hatalı denemeden sonra 30 saniye beklenir. Şifre Argon2id özeti olarak `yonetim.json` içinde saklanır.
+- **Otomatik giriş:** şifre belirlerken ya da **Ayarlar → 🔐 Panel** sekmesinden "Bu bilgisayarda panel açılırken şifre sorma" seçilebilir. Bu durumda bilgisayarınızın oturumunu kilitli tutun.
+- Aynı sekmeden şifre değiştirilir ve **🔒 Paneli şimdi kilitle** ile panel şifre ekranına döner.
+- Şifre ekranı açıkken panel arka planda çalışmaya devam eder; öğrenci bilgisayarları zamanlamaya göre kilitlenir.
+- Şifreyi unuttuysanız paneli kapatıp `lab-yonetim --sifre-sifirla` çalıştırın; panel bir sonraki açılışta yeni şifre belirlemenizi ister.
+- Konsol modu (`--konsol`) şifre sormaz; yalnızca bilgisayarın yerel kullanıcısı tarafından başlatılabilir.
+
 ## Lab Kilit Mobil (telefon uygulaması)
 
 Öğretmenin telefonuna kurulan Flutter uygulamasıdır (`mobil/` klasörü). Android ve iPhone için derlenir.

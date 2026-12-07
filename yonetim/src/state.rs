@@ -41,6 +41,10 @@ pub struct ServerData {
     /// İstemci kimliği -> Lab Kilit servisinin sabitlenmiş kimlik anahtarı (base64). Mobil kod
     /// anahtarları yalnızca bu anahtara şifrelenir; anahtar değişirse yönetici onayı gerekir.
     pub service_keys: HashMap<String, String>,
+    /// Yönetim paneli girişi: yönetici şifresinin Argon2id özeti (boş: henüz belirlenmedi)
+    pub admin_password: String,
+    /// Panel açılırken şifre sorulmasın (bu bilgisayarda otomatik giriş)
+    pub auto_login: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]

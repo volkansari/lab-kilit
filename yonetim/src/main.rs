@@ -16,6 +16,7 @@ mod win_control;
 mod win_desktop;
 mod win_drive;
 mod win_keys;
+mod win_login;
 mod win_notify;
 mod win_school;
 mod win_settings;
@@ -26,6 +27,16 @@ use eframe::egui;
 
 fn main() {
     let shared = state::Shared::load();
+
+    // Unutulan panel şifresi: bir sonraki açılışta yeni şifre belirlenir.
+    if std::env::args().any(|a| a == "--sifre-sifirla") {
+        let mut s = state::lock(&shared);
+        s.data.admin_password.clear();
+        s.data.auto_login = false;
+        s.save();
+        println!("Yönetim paneli şifresi silindi. Panel bir sonraki açılışta yeni şifre belirlemenizi ister.");
+        return;
+    }
 
     if std::env::args().any(|a| a == "--konsol" || a == "--headless") {
         state::lock(&shared).echo_log = true;

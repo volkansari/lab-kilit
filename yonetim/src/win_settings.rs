@@ -15,6 +15,7 @@ pub struct SettingsWin {
     new_proc: String,
     new_group: String,
     show_secret: bool,
+    pub password: crate::win_login::PasswordForm,
     msg: Option<(bool, String)>,
 }
 
@@ -33,13 +34,14 @@ impl SettingsWin {
         }
         let mut open = self.open;
         dialog(ctx, "Ayarlar", &mut open, [660.0, 640.0]).show(ctx, |ui| {
-            tab_bar(ui, &mut self.tab, &["⚙ Genel", "🔒 Kilit Ekranı", "⛔ Engellenenler", "👥 Gruplar", "🌐 Ağ"]);
+            tab_bar(ui, &mut self.tab, &["⚙ Genel", "🔒 Kilit Ekranı", "⛔ Engellenenler", "👥 Gruplar", "🌐 Ağ", "🔐 Panel"]);
             egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| match self.tab {
                 0 => self.general(ui, sh),
                 1 => self.lock_screen(ui),
                 2 => self.blocked(ui),
                 3 => self.groups_tab(ui),
-                _ => self.network(ui, sh),
+                4 => self.network(ui, sh),
+                _ => self.password.ui(ui, sh, &mut self.msg),
             });
             status_line(ui, &self.msg);
             ui.separator();
