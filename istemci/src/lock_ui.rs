@@ -171,7 +171,7 @@ impl eframe::App for LockApp {
             (s.data.clone(), s.admin_msg.clone(), s.stdin_closed)
         };
         let d = data.unwrap_or_default();
-        let has_usb_keys = d.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. }));
+        let has_usb_keys = d.has_usb || d.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. }));
         let has_mobile = d.mobile_unlock;
         let rejected = self.sh.lock().unwrap().code_rejected.take();
         if let Some(m) = rejected {

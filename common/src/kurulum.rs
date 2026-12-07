@@ -75,6 +75,9 @@ pub fn windows_install_script() -> String {
         "taskkill /f /im lab-kilit-servis.exe >nul 2>&1".to_string(),
         "copy /y \"%~dp0lab-istemci.exe\" \"%HEDEF%\\lab-kilit-servis.exe\" >nul".to_string(),
         "\"%HEDEF%\\lab-kilit-servis.exe\" servis-kur".to_string(),
+        // Panel anahtarı ve (pakete eklendiyse) kilit açma anahtarları servisin korumalı klasörüne:
+        // bilgisayar yönetime hiç bağlanmadan da açılabilir.
+        "if exist \"%~dp0anahtarlar.json\" \"%HEDEF%\\lab-kilit-servis.exe\" anahtar-yukle \"%~dp0anahtarlar.json\"".to_string(),
         // Kilit ekranında video oynatmak için (paket hazırlanırken varsa eklenir).
         "if exist \"%~dp0ffmpeg.exe\" copy /y \"%~dp0ffmpeg.exe\" \"%HEDEF%\\ffmpeg.exe\" >nul".to_string(),
         "netsh advfirewall firewall delete rule name=\"LabKilit Dosya\" >nul 2>&1".to_string(),
@@ -135,6 +138,34 @@ mkdir -p /etc/lab-kilit
 if [ -f "$DIR/kurulum.json" ]; then
   install -m 644 "$DIR/kurulum.json" /etc/lab-kilit/kurulum.json
 fi
+# Lab Kilit servisi (çevrimdışı mobil kod, USB anahtar, uzaktan güncelleme). .deb paketi
+# kuruluysa onun servis dosyası kullanılır.
+if command -v systemctl >/dev/null 2>&1; then
+  if [ ! -f /lib/systemd/system/lab-kilit-servis.service ] && [ ! -f /usr/lib/systemd/system/lab-kilit-servis.service ]; then
+    cat > /etc/systemd/system/lab-kilit-servis.service <<'EOF'
+[Unit]
+Description=Lab Kilit servisi (uzaktan güncelleme, çevrimdışı mobil kod)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/lab-istemci servis
+Restart=always
+RestartSec=3
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+  fi
+  systemctl enable lab-kilit-servis.service >/dev/null 2>&1 || true
+  systemctl restart lab-kilit-servis.service >/dev/null 2>&1 || true
+fi
+# Panel anahtarı ve (pakete eklendiyse) kilit açma anahtarları servisin korumalı klasörüne.
+if [ -f "$DIR/anahtarlar.json" ]; then
+  sleep 1
+  /usr/bin/lab-istemci anahtar-yukle "$DIR/anahtarlar.json" || echo "UYARI: anahtarlar aktarılamadı."
+fi
 mkdir -p /etc/xdg/autostart
 cat > /etc/xdg/autostart/lab-kilit.desktop <<'EOF'
 [Desktop Entry]
@@ -161,6 +192,12 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 pkill -x lab-istemci 2>/dev/null || true
+if [ -f /etc/systemd/system/lab-kilit-servis.service ]; then
+  systemctl disable --now lab-kilit-servis.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/lab-kilit-servis.service
+  systemctl daemon-reload 2>/dev/null || true
+  rm -rf /var/lib/lab-kilit
+fi
 rm -f /usr/bin/lab-istemci /etc/xdg/autostart/lab-kilit.desktop /etc/lab-kilit/kurulum.json
 rmdir /etc/lab-kilit 2>/dev/null || true
 echo "Lab Kilit istemcisi kaldırıldı."
@@ -179,6 +216,10 @@ mod tests {
         assert!(w.contains(&CLIENT_FILE_PORT.to_string()));
         assert!(w.contains("\r\n"));
         assert!(linux_install_script().contains("/etc/lab-kilit/kurulum.json"));
+        // Anahtarlar servise aktarılır; Linux paketi servisi de kurar.
+        assert!(w.contains("anahtar-yukle"));
+        assert!(linux_install_script().contains("anahtar-yukle"));
+        assert!(linux_install_script().contains("lab-kilit-servis.service"));
     }
 
     #[test]

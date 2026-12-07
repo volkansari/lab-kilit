@@ -145,7 +145,31 @@ pub struct SealedKeys {
     #[serde(with = "crate::b64")]
     pub data: Vec<u8>,
     pub rev: String,
+    /// USB anahtarlarının SHA-256 özetleri (gizli değil; panelin imzası kapsar).
+    #[serde(default)]
+    pub usb: Vec<String>,
+    /// Panelin kalıcı Ed25519 açık anahtarı ve [`crate::sign::panel_message`] imzası.
+    /// 1.6 panelleri göndermez (boş).
+    #[serde(default, with = "crate::b64")]
+    pub panel_pub: Vec<u8>,
+    #[serde(default, with = "crate::b64")]
+    pub panel_sig: Vec<u8>,
 }
+
+/// Kurulum paketindeki `anahtarlar.json`: panelin açık anahtarı ve (istenirse) kilit açma anahtarları.
+/// Kurulum yönetici yetkisiyle Lab Kilit servisine aktarır (`lab-istemci anahtar-yukle`); böylece
+/// bilgisayar yönetime hiç bağlanmadan da açılabilir. İlk bağlantıda güncel anahtarlar panelden gelir.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct KeyPackage {
+    #[serde(with = "crate::b64")]
+    pub panel_pub: Vec<u8>,
+    pub mobile: Vec<MobileSecret>,
+    pub usb: Vec<String>,
+}
+
+/// Kurulum paketindeki anahtar dosyasının adı.
+pub const KEY_PACKAGE_FILE: &str = "anahtarlar.json";
 
 /// Şifreli paketin içi: bir mobil anahtar.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

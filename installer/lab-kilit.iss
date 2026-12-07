@@ -12,6 +12,14 @@
 ;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci /SUNUCU=192.168.1.10 /GRUP=10-A
 ;   LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=yonetim
 ; /SUNUCU verilmezse istemci yönetim bilgisayarını ağda otomatik bulur.
+;
+; Otomatik giriş (öğrenci bilgisayarı Windows şifresi sormadan açılır; ilk kurulumda varsayılan açık):
+;   /OTOMATIKGIRIS=1 /OTOMATIKGIRISKULLANICI=ogrenci /OTOMATIKGIRISSIFRE=...   ayarla
+;   /OTOMATIKGIRIS=0                                                         dokunma
+; Sessiz güncellemelerde (önceki kurulum varsa) parametre verilmezse ayar değişmez.
+;
+; Anahtarlar (panelin Kurulum penceresinin oluşturduğu paketteki dosya; ağ yokken de açılabilsin):
+;   /ANAHTARLAR=\\sunucu\paylasim\anahtarlar.json
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -114,6 +122,8 @@ Filename: "{app}\lab-yonetim.exe"; Flags: nowait runasoriginaluser; Components: 
 Filename: "{app}\lab-istemci.exe"; Description: "Lab Kilit istemcisini şimdi başlat"; Flags: postinstall nowait skipifsilent runasoriginaluser unchecked; Components: istemci
 
 [UninstallRun]
+; Yalnızca Lab Kilit'in açtığı otomatik girişi kapatır.
+Filename: "{app}\lab-kilit-servis.exe"; Parameters: "otomatik-giris-kaldir"; Flags: runhidden skipifdoesntexist; RunOnceId: "OtomatikGiris"
 Filename: "{app}\lab-kilit-servis.exe"; Parameters: "servis-kaldir"; Flags: runhidden skipifdoesntexist; RunOnceId: "Servis"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-kilit-servis.exe"; Flags: runhidden; RunOnceId: "KillServis"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im lab-istemci.exe"; Flags: runhidden; RunOnceId: "KillIstemci"
@@ -129,9 +139,23 @@ Type: dirifempty; Name: "{app}\dagitim"
 [Code]
 var
   ServerPage: TInputQueryWizardPage;
+  AutoLoginPage: TInputQueryWizardPage;
+  AutoLoginCheck: TNewCheckBox;
+  AutoLoginWasInstalled: Boolean;
+
+function SetEnvironmentVariable(lpName: String; lpValue: String): BOOL;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+{ Önceki bir Lab Kilit kurulumu var mı? (güncellemede otomatik giriş ayarına dokunulmaz) }
+function IsUpgrade: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F1C7E2A-4B8D-4E6A-9C3B-1A2D5E7F9B10}_is1')
+    or RegKeyExists(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F1C7E2A-4B8D-4E6A-9C3B-1A2D5E7F9B10}_is1');
+end;
 
 procedure InitializeWizard;
 begin
+  AutoLoginWasInstalled := IsUpgrade;
   ServerPage := CreateInputQueryPage(wpSelectTasks,
     'İstemci ayarları',
     'Öğrenci bilgisayarı hangi yönetim bilgisayarına bağlansın?',
@@ -142,11 +166,98 @@ begin
   ServerPage.Add('Grup / sınıf (ör. 10-A):', False);
   ServerPage.Values[0] := ExpandConstant('{param:SUNUCU|}');
   ServerPage.Values[1] := ExpandConstant('{param:GRUP|}');
+
+  AutoLoginPage := CreateInputQueryPage(ServerPage.ID,
+    'Otomatik giriş',
+    'Bilgisayar açılınca Windows şifre sormadan oturum açsın mı?',
+    'Öğrenci bilgisayarı açılınca bu hesapla doğrudan masaüstüne gelinir; ekranı Lab Kilit korur. ' +
+    'Hesabın şifresi varsa yazın (şifresizse boş bırakın). Şifre doğrulanır ve kayıt defterine düz metin ' +
+    'yazılmaz, Windows''un korumalı LSA deposunda saklanır. Lab Kilit kaldırılınca otomatik giriş kapanır.');
+  AutoLoginPage.Add('Kullanıcı hesabı:', False);
+  AutoLoginPage.Add('Şifre:', True);
+  AutoLoginPage.Values[0] := ExpandConstant('{param:OTOMATIKGIRISKULLANICI|{username}}');
+  AutoLoginPage.Values[1] := ExpandConstant('{param:OTOMATIKGIRISSIFRE|}');
+  AutoLoginCheck := TNewCheckBox.Create(AutoLoginPage);
+  AutoLoginCheck.Parent := AutoLoginPage.Surface;
+  AutoLoginCheck.Top := AutoLoginPage.Edits[1].Top + AutoLoginPage.Edits[1].Height + ScaleY(16);
+  AutoLoginCheck.Width := AutoLoginPage.SurfaceWidth;
+  AutoLoginCheck.Height := ScaleY(20);
+  AutoLoginCheck.Caption := 'Otomatik girişi aç';
+  { Yeni kurulumda varsayılan açık; güncellemede mevcut ayar korunur (işaretlenirse yeniden ayarlanır). }
+  AutoLoginCheck.Checked := not AutoLoginWasInstalled;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = ServerPage.ID) and not WizardIsComponentSelected('istemci');
+  Result := ((PageID = ServerPage.ID) or (PageID = AutoLoginPage.ID)) and not WizardIsComponentSelected('istemci');
+end;
+
+{ Otomatik giriş ayarlansın mı? Sessiz kurulumda: /OTOMATIKGIRIS=1 açar, =0 dokunmaz; verilmezse
+  yalnızca ilk kurulumda açılır (panelden yapılan uzaktan güncellemeler ayarı değiştirmez). }
+function AutoLoginWanted: Boolean;
+var
+  P: String;
+begin
+  if WizardSilent then
+  begin
+    P := ExpandConstant('{param:OTOMATIKGIRIS|}');
+    if P = '' then
+      Result := not AutoLoginWasInstalled
+    else
+      Result := P = '1';
+  end
+  else
+    Result := AutoLoginCheck.Checked;
+end;
+
+{ /ANAHTARLAR=<dosya>: panelin Kurulum penceresinde oluşturulan anahtarlar.json (panel anahtarı ve
+  kilit açma anahtarları) Lab Kilit servisinin korumalı klasörüne aktarılır. }
+procedure ImportKeys;
+var
+  F: String;
+  Code: Integer;
+begin
+  F := ExpandConstant('{param:ANAHTARLAR|}');
+  if F = '' then
+    exit;
+  if not FileExists(F) then
+  begin
+    Log('Anahtar dosyası bulunamadı: ' + F);
+    if not WizardSilent then
+      MsgBox('Anahtar dosyası bulunamadı: ' + F, mbError, MB_OK);
+    exit;
+  end;
+  if not Exec(ExpandConstant('{app}\lab-kilit-servis.exe'), 'anahtar-yukle "' + F + '"', '',
+              SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log(Format('Anahtarlar aktarılamadı (çıkış kodu %d).', [Code]));
+end;
+
+procedure SetupAutoLogin;
+var
+  User: String;
+  Code: Integer;
+begin
+  User := Trim(AutoLoginPage.Values[0]);
+  if (User = '') or (CompareText(User, 'SYSTEM') = 0) then
+  begin
+    Log('Otomatik giriş: kullanıcı yok, ayarlanmadı.');
+    exit;
+  end;
+  { Şifre komut satırında görünmesin: ortam değişkeniyle alt sürece geçer. }
+  SetEnvironmentVariable('LABKILIT_OTOMATIK_GIRIS_SIFRE', AutoLoginPage.Values[1]);
+  try
+    if not Exec(ExpandConstant('{app}\lab-kilit-servis.exe'), 'otomatik-giris-kur "' + User + '"', '',
+                SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    begin
+      Log(Format('Otomatik giriş ayarlanamadı (çıkış kodu %d).', [Code]));
+      if not WizardSilent then
+        MsgBox('Otomatik giriş ayarlanamadı: "' + User + '" hesabının şifresi yanlış ya da hesap bulunamadı.' + #13#10 +
+               'Lab Kilit kuruldu; Windows açılışta şifre sormaya devam eder. Kurulumu yeniden çalıştırarak doğru şifreyle tekrar deneyebilirsiniz.',
+               mbError, MB_OK);
+    end;
+  finally
+    SetEnvironmentVariable('LABKILIT_OTOMATIK_GIRIS_SIFRE', '');
+  end;
 end;
 
 function PanelBaslat: Boolean;
@@ -177,6 +288,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Lines: TArrayOfString;
 begin
+  if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') and AutoLoginWanted then
+    SetupAutoLogin;
+  if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
+    ImportKeys;
   if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
   begin
     { Sessiz güncelleme (ör. panelden "İndir ve Kur") sunucu/grup vermezse mevcut istemci

@@ -10,6 +10,7 @@ use lab_common::kurulum::{
     linux_install_script, linux_uninstall_script, windows_install_script, windows_uninstall_script,
     KurulumAyarlari, KURULUM_FILE,
 };
+use lab_common::protocol::{KeyPackage, KEY_PACKAGE_FILE};
 use lab_common::util::{open_path, save_json};
 use lab_common::{DISCOVERY_PORT, SERVER_FILE_PORT, SERVER_PORT};
 
@@ -37,11 +38,15 @@ pub struct SetupWin {
     client_exe: Option<PathBuf>,
     target: Option<PathBuf>,
     last_package: Option<PathBuf>,
+    /// Kilit açma anahtarları pakete eklenmesin (varsayılan: eklenir)
+    no_keys: bool,
+    sh: Option<SharedRef>,
     msg: Option<(bool, String)>,
 }
 
 impl SetupWin {
     pub fn open_win(&mut self, sh: &SharedRef) {
+        self.sh = Some(sh.clone());
         self.groups = lock(sh).data.groups.clone();
         if self.client_exe.is_none() {
             self.client_exe = find_client_exe();
@@ -129,6 +134,19 @@ impl SetupWin {
                     }
                 }
             });
+            ui.add_space(4.0);
+            let mut include = !self.no_keys;
+            ui.checkbox(&mut include, "Kilit açma anahtarlarını pakete ekle (ağ bağlantısı yokken de açılabilsin)");
+            self.no_keys = !include;
+            if include {
+                ui.colored_label(
+                    egui::Color32::from_rgb(190, 110, 20),
+                    "⚠ Paket tüm öğretmenlerin mobil anahtarlarını içerir (anahtarlar.json). Paketi öğrencilerin \
+                     erişemeyeceği bir yerde saklayın. Bilgisayar yönetime bağlanınca güncel anahtarlar panelden gelir.",
+                );
+            } else {
+                ui.weak("Bilgisayar, yönetime ilk bağlanana kadar kilitlenmez (kilidi açacak anahtar yoktur).");
+            }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let ready = self.client_exe.is_some() && self.target.is_some();
@@ -158,7 +176,17 @@ impl SetupWin {
         } else {
             format!("LabKilit-Istemci-{}", safe_name(&k.group))
         };
-        match build_package(&target.join(name), &exe, &k) {
+        let Some(sh) = self.sh.clone() else { return };
+        let keys = {
+            let s = lock(&sh);
+            let mut p = KeyPackage { panel_pub: s.panel_id.public(), ..Default::default() };
+            if !self.no_keys {
+                p.mobile = s.mobile_secrets();
+                p.usb = s.usb_hashes();
+            }
+            p
+        };
+        match build_package(&target.join(name), &exe, &k, &keys) {
             Ok(dir) => {
                 self.msg = Some((true, format!("Paket oluşturuldu: {}", dir.display())));
                 self.last_package = Some(dir);
@@ -171,7 +199,9 @@ impl SetupWin {
         section(ui, "⚡ Kurulum programıyla sessiz kurulum", |ui| {
             ui.weak(
                 "Kurulum programıyla çok sayıda bilgisayara soru sormadan kurulum yapılabilir \
-                 (ör. ağ paylaşımından veya bir dağıtım aracıyla). Yukarıdaki adres ve grup seçimine göre komutlar:",
+                 (ör. ağ paylaşımından veya bir dağıtım aracıyla). Yukarıdaki adres ve grup seçimine göre komutlar. \
+                 Yukarıda paket oluşturduysanız, paketteki anahtarlar.json da komuta eklenir (panel anahtarı ve \
+                 kilit açma anahtarları; dosyanın yolunu öğrenci bilgisayarından erişilecek yere göre düzeltin):",
             );
             ui.label("Windows (LabKilit-Setup.exe):");
             let mut cmd = String::from("LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci");
@@ -181,6 +211,10 @@ impl SetupWin {
             }
             if !self.group.is_empty() {
                 cmd.push_str(&format!(" /GRUP=\"{}\"", self.group));
+            }
+            let key_file = self.last_package.as_ref().map(|p| p.join(KEY_PACKAGE_FILE).display().to_string());
+            if let Some(f) = &key_file {
+                cmd.push_str(&format!(" /ANAHTARLAR=\"{f}\""));
             }
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut cmd.as_str()).code_editor().desired_width(470.0));
@@ -197,6 +231,9 @@ impl SetupWin {
             }
             if !self.group.is_empty() {
                 linux.push_str(&format!(" --grup \"{}\"", self.group));
+            }
+            if key_file.is_some() {
+                linux.push_str(&format!(" --anahtarlar /media/usb/{KEY_PACKAGE_FILE}"));
             }
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut linux.as_str()).code_editor().desired_width(470.0));
@@ -245,12 +282,14 @@ fn safe_name(s: &str) -> String {
 
 /// Kurulum paketini `dir` klasörüne yazar ve klasörün yolunu döndürür.
 /// İstemci programının uzantısına göre Windows (.bat) veya Linux (.sh) betikleri eklenir.
-pub fn build_package(dir: &Path, client_exe: &Path, k: &KurulumAyarlari) -> io::Result<PathBuf> {
+pub fn build_package(dir: &Path, client_exe: &Path, k: &KurulumAyarlari, keys: &KeyPackage) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let windows = client_exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
     let exe_name = if windows { "lab-istemci.exe" } else { "lab-istemci" };
     fs::copy(client_exe, dir.join(exe_name))?;
     save_json(&dir.join(KURULUM_FILE), k)?;
+    // Panelin açık anahtarı (her zaman) ve istenirse kilit açma anahtarları; kurulum servise aktarır.
+    save_json(&dir.join(KEY_PACKAGE_FILE), keys)?;
     if windows {
         // Kilit ekranında video için: istemcinin yanında ffmpeg.exe varsa pakete eklenir.
         if let Some(ff) = client_exe.parent().map(|d| d.join("ffmpeg.exe")).filter(|p| p.is_file()) {
@@ -319,12 +358,15 @@ mod tests {
         let exe = base.join("kaynak.exe");
         fs::write(&exe, b"MZ-test").unwrap();
         let k = KurulumAyarlari { server: "10.0.0.5".into(), group: "10-A".into() };
-        let out = build_package(&base.join("paket"), &exe, &k).unwrap();
+        let keys = KeyPackage { panel_pub: vec![9; 32], usb: vec!["ab".into()], ..Default::default() };
+        let out = build_package(&base.join("paket"), &exe, &k, &keys).unwrap();
+        let back_keys: KeyPackage = lab_common::util::load_json(&out.join(KEY_PACKAGE_FILE)).unwrap();
+        assert_eq!(back_keys, keys);
         assert_eq!(fs::read(out.join("lab-istemci.exe")).unwrap(), b"MZ-test");
         assert!(!out.join("ffmpeg.exe").exists());
         // İstemcinin yanında ffmpeg.exe varsa pakete eklenir (kilit ekranı videoları için).
         fs::write(base.join("ffmpeg.exe"), b"MZ-ffmpeg").unwrap();
-        let out = build_package(&base.join("paket2"), &exe, &k).unwrap();
+        let out = build_package(&base.join("paket2"), &exe, &k, &keys).unwrap();
         assert_eq!(fs::read(out.join("ffmpeg.exe")).unwrap(), b"MZ-ffmpeg");
         assert!(out.join("kur.bat").is_file());
         assert!(out.join("kaldir.bat").is_file());

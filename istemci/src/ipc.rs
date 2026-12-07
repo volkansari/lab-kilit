@@ -12,6 +12,9 @@ pub struct LockScreenData {
     pub announcements: Vec<Announcement>,
     pub settings: Settings,
     pub keys: Vec<KeyEntry>,
+    /// USB anahtarla açılabilir (yönetimden gelen ya da serviste saklanan USB anahtarları)
+    #[serde(default)]
+    pub has_usb: bool,
     pub hostname: String,
     pub group: String,
     pub connected: bool,

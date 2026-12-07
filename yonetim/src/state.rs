@@ -140,6 +140,9 @@ pub struct Shared {
     /// IP adresine göre son hatalı mobil kod denemeleri (kaba kuvvet sınırı).
     pub mobile_fails: HashMap<String, Vec<std::time::Instant>>,
     pub drive_status: crate::drive::DriveStatus,
+    /// Panelin kalıcı imza kimliği (`panel.key`): öğrenci bilgisayarlarındaki servis yalnızca bu
+    /// kimliğin imzaladığı anahtar paketlerini kabul eder.
+    pub panel_id: Arc<lab_common::sign::Identity>,
     path: PathBuf,
     conn_counter: u64,
 }
@@ -200,6 +203,7 @@ impl Shared {
             key_conflicts: BTreeMap::new(),
             mobile_fails: HashMap::new(),
             drive_status: Default::default(),
+            panel_id: Arc::new(load_panel_identity()),
             path,
             conn_counter: 0,
         };
@@ -293,13 +297,30 @@ impl Shared {
         v
     }
 
-    /// Mobil anahtarların sürümü (özet); anahtar yoksa boş.
+    /// USB anahtarlarının özetleri (sıralı); servise imzalı paketle gider.
+    pub fn usb_hashes(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .data
+            .keys
+            .iter()
+            .filter_map(|k| match &k.kind {
+                KeyKind::Usb { token_hash, .. } => Some(token_hash.clone()),
+                _ => None,
+            })
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Servise giden anahtarların (mobil + USB) sürümü (özet); anahtar yoksa boş.
     pub fn mobile_rev(&self) -> String {
         let keys = self.mobile_secrets();
-        if keys.is_empty() {
+        let usb = self.usb_hashes();
+        if keys.is_empty() && usb.is_empty() {
             return String::new();
         }
-        let json = serde_json::to_vec(&keys).unwrap_or_default();
+        let json = serde_json::to_vec(&(&keys, &usb)).unwrap_or_default();
         lab_common::crypto::sha256_hex(&json)[..16].to_string()
     }
 
@@ -403,4 +424,24 @@ impl Shared {
             }
         }
     }
+}
+
+/// Panelin imza kimliğini yükler; yoksa üretip `panel.key` dosyasına kaydeder.
+/// Bu dosya kaybolursa (ör. panel başka bilgisayara taşındı) öğrenci bilgisayarları yeni panelin
+/// paketlerini reddeder: yeni kurulum paketiyle ya da `lab-istemci panel-sifirla` ile sıfırlanır.
+fn load_panel_identity() -> lab_common::sign::Identity {
+    use lab_common::sign::Identity;
+    let path = data_dir().join("panel.key");
+    if let Ok(bytes) = std::fs::read(&path) {
+        if let Ok(id) = Identity::from_pkcs8(&bytes) {
+            return id;
+        }
+        // Bozuk dosya sessizce ezilmesin.
+        let _ = std::fs::rename(&path, path.with_extension("key.bozuk"));
+    }
+    let bytes = Identity::generate_pkcs8().expect("Ed25519 anahtarı üretilemedi");
+    if let Err(e) = std::fs::create_dir_all(data_dir()).and_then(|_| std::fs::write(&path, &bytes)) {
+        eprintln!("Panel anahtarı kaydedilemedi ({}): {e}", path.display());
+    }
+    Identity::from_pkcs8(&bytes).expect("Ed25519 anahtarı okunamadı")
 }

@@ -41,6 +41,18 @@ jobs:
       - name: 32 bit (x86)
         shell: bash
         run: bash .github/hata-notu.sh "Windows x86" cargo check --workspace --target i686-pc-windows-msvc
+      # Kurulum betiği (Pascal kodu) yalnızca sürümde derleniyordu: hatalar önceden yakalansın.
+      # Programlar yerine boş dosyalarla derlenir.
+      - name: Inno Setup script compiles
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $bin = "target\iss-test"
+          New-Item -ItemType Directory -Force $bin, dist | Out-Null
+          "lab-yonetim.exe", "lab-istemci.exe" | ForEach-Object { Set-Content "$bin\$_" "test" }
+          & $iscc /Q "/DAppVersion=0.0.0" "/DBinDir=..\$bin" installer/lab-kilit.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   rust-linux-i386:
     name: Rust check (Linux i386, 32 bit)
@@ -130,6 +142,46 @@ jobs:
           sudo grep -q 'Session=/usr/share/xsessions/plasmax11.desktop' /var/lib/sddm/state.conf
           sudo sh "$S" --wayland --sessiz
           test ! -f /etc/sddm.conf.d/10-labkilit-x11.conf
+      - name: Autologin on and off (LightDM, GDM, SDDM)
+        run: |
+          S=packaging/linux/kurulum.sh
+          U=$(id -un)
+          # LightDM: lightdm.conf'taki eski ayar devre dışı kalır, kapatınca geri gelir.
+          echo /usr/sbin/lightdm | sudo tee /etc/X11/default-display-manager
+          sudo mkdir -p /etc/lightdm
+          printf '[Seat:*]\nautologin-user=eski\n' | sudo tee /etc/lightdm/lightdm.conf
+          sudo sh "$S" --otomatik-giris "$U" --sessiz
+          grep -qx "autologin-user=$U" /etc/lightdm/lightdm.conf.d/90-labkilit-otomatik-giris.conf
+          grep -qx '#labkilit# autologin-user=eski' /etc/lightdm/lightdm.conf
+          sudo sh "$S" --otomatik-giris-kaldir --sessiz
+          test ! -f /etc/lightdm/lightdm.conf.d/90-labkilit-otomatik-giris.conf
+          grep -qx 'autologin-user=eski' /etc/lightdm/lightdm.conf
+          # Kullanıcı verilmezse kurulumu yapan (sudo) hesap kullanılır.
+          sudo sh "$S" --otomatik-giris --sessiz
+          grep -qx "autologin-user=$U" /etc/lightdm/lightdm.conf.d/90-labkilit-otomatik-giris.conf
+          sudo sh "$S" --otomatik-giris-kaldir --sessiz
+          # GDM
+          echo /usr/sbin/gdm3 | sudo tee /etc/X11/default-display-manager
+          printf '[daemon]\nAutomaticLoginEnable=false\n\n[security]\n' | sudo tee /etc/gdm3/daemon.conf
+          sudo sh "$S" --otomatik-giris "$U" --sessiz
+          sed -n '/^\[daemon\]/,/^\[security\]/p' /etc/gdm3/daemon.conf | grep -qx "AutomaticLogin=$U"
+          sed -n '/^\[daemon\]/,/^\[security\]/p' /etc/gdm3/daemon.conf | grep -qx 'AutomaticLoginEnable=true'
+          if grep -qx 'AutomaticLoginEnable=false' /etc/gdm3/daemon.conf; then exit 1; fi
+          sudo sh "$S" --otomatik-giris-kaldir --sessiz
+          grep -qx 'AutomaticLoginEnable=false' /etc/gdm3/daemon.conf
+          if grep -q "AutomaticLogin=$U" /etc/gdm3/daemon.conf; then exit 1; fi
+          # SDDM: son oturum (plasmax11) kullanılır.
+          echo /usr/bin/sddm | sudo tee /etc/X11/default-display-manager
+          sudo sh "$S" --x11 --sessiz
+          sudo sh "$S" --otomatik-giris "$U" --sessiz
+          grep -qx "User=$U" /etc/sddm.conf.d/90-labkilit-otomatik-giris.conf
+          grep -qx 'Session=plasmax11.desktop' /etc/sddm.conf.d/90-labkilit-otomatik-giris.conf
+          sudo sh "$S" --otomatik-giris-kaldir --sessiz
+          test ! -f /etc/sddm.conf.d/90-labkilit-otomatik-giris.conf
+          # root için ayarlanmaz
+          echo /usr/sbin/lightdm | sudo tee /etc/X11/default-display-manager
+          sudo sh "$S" --otomatik-giris root --sessiz
+          test ! -f /etc/lightdm/lightdm.conf.d/90-labkilit-otomatik-giris.conf
 
   flutter:
     name: Flutter test (Lab Kilit Mobil)
