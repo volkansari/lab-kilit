@@ -813,7 +813,12 @@ mod tests {
             dir: std::env::temp_dir(),
             id,
             pending: None,
-            store: Store { rev: "r".into(), keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone() }] },
+            store: Store {
+                rev: "r".into(),
+                keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone() }],
+                usb: Vec::new(),
+            },
+            panel_pub: None,
             fails: Vec::new(),
             used: HashSet::new(),
             updating: false,
