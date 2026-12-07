@@ -6,8 +6,8 @@
 //! - Adım: `unix_saniye / 30`, 8 baytlık big-endian tamsayı.
 //! - Kod: HMAC-SHA256(anahtar, adım), RFC 4226 dinamik kesme, `mod 100000`, 5 hane.
 //!
-//! Anahtar yalnızca yönetim bilgisayarında saklanır; öğrenci bilgisayarları kodu
-//! doğrulamak için sunucuya sorar.
+//! Kodu bağlı öğrenci bilgisayarlarında yönetim bilgisayarı, bağlantı yokken öğrenci
+//! bilgisayarındaki Lab Kilit servisi doğrular.
 
 use rand::Rng;
 use sha2::{Digest, Sha256};
@@ -89,6 +89,26 @@ pub fn verify(secret: &str, code: &str, unix_secs: i64) -> Option<i64> {
     (now - DRIFT_STEPS..=now + DRIFT_STEPS).find(|&s| crate::crypto::ct_eq(&code_at(secret, s), code))
 }
 
+/// Mobil uygulamanın QR kodla okuduğu anahtar bağlantısı:
+/// `labkilit://anahtar?ad=<öğretmen>&k=<ABCD-EFGH-JKLM-NPQR>` (ad, yüzde kodlamalı UTF-8).
+/// Biçim, `mobil/lib/totp.dart` içindeki `parseKeyUri` ile aynıdır.
+pub fn key_uri(teacher: &str, secret: &str) -> String {
+    format!("labkilit://anahtar?ad={}&k={}", percent_encode(teacher.trim()), format_secret(secret))
+}
+
+/// RFC 3986: harf, rakam ve `-._~` dışındaki baytlar `%XX` olur.
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +157,14 @@ mod tests {
         assert_eq!(code_at("ABCD-EFGH-JKLM-NPQR", 0), "38773");
         assert_eq!(code_at("ABCD-EFGH-JKLM-NPQR", 1), "41125");
         assert_eq!(code_at("ABCD-EFGH-JKLM-NPQR", 60_000_000), "62265");
+    }
+
+    /// Mobil uygulamayla ortak QR bağlantısı vektörü (mobil/test/totp_test.dart).
+    #[test]
+    fn key_uri_vector() {
+        assert_eq!(
+            key_uri(" Ayşe Öğretmen ", "abcdefghjklmnpqr"),
+            "labkilit://anahtar?ad=Ay%C5%9Fe%20%C3%96%C4%9Fretmen&k=ABCD-EFGH-JKLM-NPQR"
+        );
     }
 }

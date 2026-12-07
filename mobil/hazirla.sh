@@ -10,11 +10,16 @@ flutter create --platforms=android,ios --org com.labkilit --project-name lab_kil
 # Uygulamanın telefonda görünen adı
 if [ -f android/app/src/main/AndroidManifest.xml ]; then
   sed -i.bak 's/android:label="[^"]*"/android:label="Lab Kilit Mobil"/' android/app/src/main/AndroidManifest.xml
+  # QR kod okutmak için kamera izni (mobile_scanner da ekler; burada açıkça yazılı olsun)
+  if ! grep -q 'android.permission.CAMERA' android/app/src/main/AndroidManifest.xml; then
+    sed -i.bak 's|<application|<uses-permission android:name="android.permission.CAMERA" /> <application|' android/app/src/main/AndroidManifest.xml
+  fi
   rm -f android/app/src/main/AndroidManifest.xml.bak
 fi
 if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then
   plutil -replace CFBundleDisplayName -string "Lab Kilit Mobil" ios/Runner/Info.plist
   plutil -replace CFBundleName -string "Lab Kilit" ios/Runner/Info.plist
+  plutil -replace NSCameraUsageDescription -string "Yönetim panelindeki mobil anahtar QR kodunu okutmak için kamera kullanılır." ios/Runner/Info.plist
 fi
 
 flutter pub get

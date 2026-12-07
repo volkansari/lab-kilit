@@ -1,15 +1,17 @@
 // Lab Kilit Mobil
 //
 // Öğretmene yönetim panelinde verilen mobil anahtar (ör. ABCD-EFGH-JKLM-NPQR) bir kez
-// girilir; uygulama her 30 saniyede değişen 5 haneli kilit açma kodunu gösterir.
-// Kod, öğrenci bilgisayarındaki kilit ekranına yazılır ve yönetim bilgisayarı doğrular.
-// Uygulama internet veya ağ bağlantısı kullanmaz; yalnızca telefonun saati doğru olmalıdır.
+// girilir ya da paneldeki QR kodu okutulur; uygulama her 30 saniyede değişen 5 haneli kilit açma kodunu gösterir.
+// Kod, öğrenci bilgisayarındaki kilit ekranına yazılır.
+// Uygulama internet veya ağ bağlantısı kullanmaz (kamera yalnızca QR okutmada açılır);
+// telefonun saati doğru olmalıdır.
 
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'totp.dart';
@@ -131,9 +133,21 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _addKey() async {
     final k = await showDialog<MobileKey>(context: context, builder: (_) => const AddKeyDialog());
-    if (k == null) return;
+    if (k == null || !mounted) return;
+    final same = normalizeSecret(k.secret);
+    final i = _keys.indexWhere((e) => normalizeSecret(e.secret) == same);
+    if (i >= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bu anahtar zaten kayıtlı: "${_keys[i].name}"')),
+      );
+      return;
+    }
     setState(() => _keys.add(k));
     await KeyStore.save(_keys);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('"${k.name}" anahtarı kaydedildi'), duration: const Duration(seconds: 2)),
+    );
   }
 
   Future<void> _deleteKey(int i) async {
@@ -200,8 +214,8 @@ class _EmptyState extends StatelessWidget {
             Text('Henüz anahtar yok', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             SizedBox(height: 8),
             Text(
-              'Yönetim panelinde Anahtarlar → Mobil Anahtar bölümünden size verilen '
-              'anahtarı (ör. ABCD-EFGH-JKLM-NPQR) "Anahtar ekle" ile girin.',
+              '"Anahtar ekle" ile yönetim panelindeki QR kodu okutun ya da size verilen '
+              'anahtarı (ör. ABCD-EFGH-JKLM-NPQR) elle girin.',
               textAlign: TextAlign.center,
             ),
           ],
@@ -309,6 +323,19 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
     Navigator.pop(context, MobileKey(name, formatSecret(secret)));
   }
 
+  /// QR kodu okutur; geçerli bir anahtar okunursa sorulmadan kaydedilir.
+  Future<void> _scan() async {
+    final k = await Navigator.push<({String name, String secret})>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScanPage()),
+    );
+    if (k == null || !mounted) return;
+    // Ad önce QR koddan (öğretmen adı), yoksa elle yazılandan alınır.
+    final typed = _name.text.trim();
+    final name = k.name.isNotEmpty ? k.name : (typed.isNotEmpty ? typed : 'Lab Kilit');
+    Navigator.pop(context, MobileKey(name, k.secret));
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -317,6 +344,26 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('QR kodu okut'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Yönetim paneli: Anahtarlar → Kayıtlı Anahtarlar → QR kodu göster',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Row(children: [
+              Expanded(child: Divider()),
+              Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('veya elle girin')),
+              Expanded(child: Divider()),
+            ]),
             TextField(
               controller: _name,
               decoration: const InputDecoration(labelText: 'Ad (isteğe bağlı)', hintText: 'ör. Bilişim Lab 1'),
@@ -349,6 +396,86 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
         FilledButton(onPressed: _save, child: const Text('Kaydet')),
       ],
+    );
+  }
+}
+
+/// Yönetim panelindeki QR kodu kamerayla okur; geçerli bir Lab Kilit anahtarı bulunca
+/// `({name, secret})` ile kapanır.
+class ScanPage extends StatefulWidget {
+  const ScanPage({super.key});
+
+  @override
+  State<ScanPage> createState() => _ScanPageState();
+}
+
+class _ScanPageState extends State<ScanPage> {
+  final _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+  bool _done = false;
+  String? _hint;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_done) return;
+    for (final b in capture.barcodes) {
+      final k = parseKeyUri(b.rawValue ?? '');
+      if (k != null) {
+        _done = true;
+        Navigator.pop(context, k);
+        return;
+      }
+    }
+    setState(() => _hint = 'Bu bir Lab Kilit anahtarı değil. Yönetim panelindeki QR kodu okutun.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('QR kodu okut')),
+      body: Stack(
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: _onDetect,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  error.errorCode == MobileScannerErrorCode.permissionDenied
+                      ? 'Kamera izni verilmedi. Telefonun ayarlarından Lab Kilit Mobil için kamera iznini açın '
+                          'ya da anahtarı elle girin.'
+                      : 'Kamera açılamadı. Anahtarı elle girebilirsiniz.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              color: Colors.black54,
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _hint ??
+                    'Yönetim panelinde Anahtarlar → Kayıtlı Anahtarlar → "QR kodu göster" ile açılan kodu '
+                        'çerçeveye alın. Anahtar okununca kendiliğinden kaydedilir.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
