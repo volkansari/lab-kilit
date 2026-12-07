@@ -39,10 +39,13 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn copy_tip(dst: &mut [u16; 128], text: &str) {
-    let w: Vec<u16> = text.encode_utf16().take(127).collect();
-    dst.fill(0);
-    dst[..w.len()].copy_from_slice(&w);
+/// Üzerine gelince görünen metin (NOTIFYICONDATAW paketlenmiş bir yapı: alan değerle atanır).
+fn tip_buf(text: &str) -> [u16; 128] {
+    let mut buf = [0u16; 128];
+    for (d, s) in buf.iter_mut().zip(text.encode_utf16().take(127)) {
+        *d = s;
+    }
+    buf
 }
 
 unsafe fn notify(hwnd: HWND, op: u32) {
@@ -57,7 +60,7 @@ unsafe fn notify(hwnd: HWND, op: u32) {
     let icon = LoadImageW(hinst, 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     nid.hIcon = if icon.is_null() { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) } else { icon };
     let tip = TRAY.get().map(|t| (t.tooltip)()).unwrap_or_else(|| "Lab Kilit".into());
-    copy_tip(&mut nid.szTip, &tip);
+    nid.szTip = tip_buf(&tip);
     Shell_NotifyIconW(op, &nid);
 }
 
