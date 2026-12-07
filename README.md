@@ -290,13 +290,22 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 - **Android:** APK dosyasını telefona indirip açın ("bilinmeyen kaynaklardan yükleme" izni istenir). APK hata ayıklama anahtarıyla imzalıdır. Google Play'e yüklemek için kendi imza anahtarınız gerekir.
 - **iPhone:** Apple, imzasız uygulamaların kurulmasına izin vermez. IPA'yı Sideloadly veya AltStore gibi bir araçla kendi Apple kimliğinizle imzalayarak kurabilirsiniz. App Store veya TestFlight dağıtımı için Apple Developer hesabı gerekir.
 
+**Web sürümü (kurulum gerektirmez):** https://labkilit.web.app
+- Telefonun tarayıcısında açın, **Anahtar ekle** ile QR kodu okutun ya da anahtarı elle girin. Anahtar telefonun tarayıcısında (localStorage) saklanır; sayfa her açılışta kodları oradan üretir.
+- Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir.
+- Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Sayfa bir kez açıldıktan sonra internetsiz de çalışır (QR okutma için kamera izni ve ilk açılışta internet gerekir).
+- Tarayıcı verileri (site verileri/çerezler) silinirse anahtarlar da silinir; yeniden eklenmesi gerekir. iPhone'da Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre kullanılmazsa silebilir; bu yüzden ana ekrana ekleyin.
+- Her sürümde `LabKilitMobil-web-<sürüm>.zip` de yayımlanır; isterseniz kendi sunucunuzda yayınlayabilirsiniz (HTTPS gerekir, aksi hâlde kamera açılmaz).
+- Sürüm yayınında GitHub'daki `FIREBASE_SERVICE_ACCOUNT` gizli değeri tanımlıysa site kendiliğinden güncellenir (`mobil/firebase.json`, `mobil/.firebaserc`). Elle yükleme: `cd mobil && flutter build web --release --no-web-resources-cdn && firebase deploy --only hosting:labkilit`.
+
 **Kendiniz derlemek için** ([Flutter](https://flutter.dev) kurulu olmalı; iPhone için macOS ve Xcode gerekir):
 ```bash
 cd mobil
-sh hazirla.sh            # android/ ve ios/ klasörlerini üretir
+sh hazirla.sh            # android/, ios/ ve web/ dosyalarını üretir
 flutter test
 flutter build apk --release
 flutter build ios --release
+flutter build web --release --no-web-resources-cdn
 ```
 
 ## Kilit ekranında resim ve video

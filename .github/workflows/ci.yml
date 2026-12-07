@@ -197,6 +197,18 @@ jobs:
       - name: Test
         working-directory: mobil
         run: flutter test
+      - name: Build web
+        working-directory: mobil
+        run: |
+          VERSION=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          flutter build web --release --no-web-resources-cdn --build-name="$VERSION" --dart-define=APP_VERSION="$VERSION"
+          grep -q "sw.js" build/web/index.html || { echo "::error::index.html sw.js içermiyor"; exit 1; }
+          grep -q "_flutter.loader.load()" build/web/flutter_bootstrap.js || { echo "::error::Özel flutter_bootstrap.js kullanılmadı"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-kilit-mobil-web-ci
+          path: mobil/build/web
+          retention-days: 7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

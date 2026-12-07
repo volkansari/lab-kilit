@@ -5,10 +5,15 @@
 // Kod, öğrenci bilgisayarındaki kilit ekranına yazılır.
 // Uygulama internet veya ağ bağlantısı kullanmaz (kamera yalnızca QR okutmada açılır);
 // telefonun saati doğru olmalıdır.
+//
+// Web sürümü (Firebase Hosting) aynı koddan `flutter build web` ile derlenir. Anahtarlar yalnızca
+// telefonun tarayıcısında (localStorage) saklanır, sunucuya gönderilmez; sayfa bir kez açıldıktan
+// sonra çevrimdışı da çalışır (web/sw.js).
 
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -43,10 +48,19 @@ class AboutPage extends StatelessWidget {
           const SizedBox(height: 24),
           const Text(
             'Öğretmene yönetim panelinde verilen mobil anahtarla her 30 saniyede değişen '
-            '5 haneli kilit açma kodunu üretir. Uygulama internet bağlantısı kullanmaz; '
+            '5 haneli kilit açma kodunu üretir. Kod telefonda üretilir, internet bağlantısı gerekmez; '
             'telefonun saatinin doğru olması yeterlidir.',
             textAlign: TextAlign.center,
           ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 16),
+            const Text(
+              'Web sürümü: anahtarlar yalnızca bu tarayıcıda saklanır, hiçbir sunucuya gönderilmez. '
+              'Tarayıcı verilerini silerseniz anahtarları yeniden eklemeniz gerekir. '
+              'Sayfayı "Ana ekrana ekle" ile uygulama gibi kullanabilirsiniz; bir kez açıldıktan sonra çevrimdışı da çalışır.',
+              textAlign: TextAlign.center,
+            ),
+          ],
           const SizedBox(height: 32),
           const Text('Developed by Volkan Sarı with AI assistance.', textAlign: TextAlign.center),
           const SizedBox(height: 4),
@@ -450,8 +464,11 @@ class _ScanPageState extends State<ScanPage> {
                 padding: const EdgeInsets.all(32),
                 child: Text(
                   error.errorCode == MobileScannerErrorCode.permissionDenied
-                      ? 'Kamera izni verilmedi. Telefonun ayarlarından Lab Kilit Mobil için kamera iznini açın '
-                          'ya da anahtarı elle girin.'
+                      ? (kIsWeb
+                          ? 'Kamera izni verilmedi. Tarayıcının site ayarlarından bu sayfa için kamera iznini açın '
+                              'ya da anahtarı elle girin.'
+                          : 'Kamera izni verilmedi. Telefonun ayarlarından Lab Kilit Mobil için kamera iznini açın '
+                              'ya da anahtarı elle girin.')
                       : 'Kamera açılamadı. Anahtarı elle girebilirsiniz.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white),

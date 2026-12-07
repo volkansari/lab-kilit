@@ -450,9 +450,16 @@ jobs:
           name: lab-kilit-mobil-ios
           path: dist/*
 
+  # Mobil anahtarın web sürümü (zip) ve Firebase Hosting (FIREBASE_SERVICE_ACCOUNT tanımlıysa)
+  build-web:
+    uses: ./.github/workflows/mobil-web.yml
+    with:
+      version: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+    secrets: inherit
+
   publish:
     name: Publish GitHub Release assets
-    needs: [build-windows, build-deb, build-deb-i386, build-pardus23, build-android, build-ios]
+    needs: [build-windows, build-deb, build-deb-i386, build-pardus23, build-android, build-ios, build-web]
     runs-on: ubuntu-24.04
 
     steps:
@@ -501,6 +508,12 @@ jobs:
           name: lab-kilit-mobil-ios
           path: release/ios
 
+      - name: Download web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lab-kilit-mobil-web
+          path: release/web
+
       # Öğrenci bilgisayarlarındaki Lab Kilit servisi yalnızca bu imzayı taşıyan sürümleri kurar
       # (uzaktan güncelleme). Açık anahtar: common/src/sign.rs RELEASE_PUBLIC_KEY.
       - name: Sign checksum lists
@@ -528,5 +541,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux amd64 and i386 (32-bit), Pardus 23 / Debian 12 (amd64, *-pardus23-*), Debian packages and Debian setups (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA)"
-          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux/LINUX-SHA256SUMS.txt.sig release/linux-i386/* release/pardus23/* release/android/* release/ios/* --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Lab Kilit $TAG" --notes "Windows x64 and 32-bit (x86) installers (LabKilit-Setup), Windows zips, Linux amd64 and i386 (32-bit), Pardus 23 / Debian 12 (amd64, *-pardus23-*), Debian packages and Debian setups (.run), Lab Kilit Mobil (Android APK, unsigned iOS IPA, web zip)"
+          gh release upload "$TAG" release/windows/* release/windows-x86/* release/linux/*.deb release/linux/*.run release/linux/*.tar.gz release/linux/LINUX-SHA256SUMS.txt release/linux/LINUX-SHA256SUMS.txt.sig release/linux-i386/* release/pardus23/* release/android/* release/ios/* release/web/* --clobber
