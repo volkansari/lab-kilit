@@ -24,7 +24,7 @@ import 'totp.dart';
 void main() => runApp(const LabKilitApp());
 
 /// Sürüm, derlemede `--dart-define=APP_VERSION=x.y.z` ile verilir.
-const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.7.2');
+const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.8.0');
 
 void showAboutPage(BuildContext context) {
   Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AboutPage()));
