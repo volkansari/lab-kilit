@@ -26,6 +26,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Threading",
     "Win32_System_RemoteDesktop",
     "Win32_System_Environment",
+    # Otomatik giriş: Winlogon kayıt değerleri ve LSA gizli deposundaki şifre
+    "Win32_System_Registry",
+    "Win32_Security_Authentication_Identity",
 ] }
 
 # Linux uzak masaüstü: X11 ekran görüntüsü ve XTEST ile fare/klavye (saf Rust, sistem kütüphanesi

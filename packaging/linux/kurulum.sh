@@ -21,6 +21,11 @@
 #   --x11              giriş ekranını ve masaüstünü X11'e geçirir (tek başına da kullanılabilir)
 #   --x11-yok          öğrenci kurulumunda X11 önerisini sorma
 #   --wayland          --x11 ile yapılan değişikliği geri alır
+#   --otomatik-giris [kullanıcı]
+#                      bilgisayar şifre sormadan bu hesapla açılsın (öğrenci kurulumunda varsayılan;
+#                      kullanıcı verilmezse kurulumu yapan hesap). Tek başına da kullanılabilir.
+#   --otomatik-giris-yok    öğrenci kurulumunda otomatik giriş ayarlama
+#   --otomatik-giris-kaldir otomatik girişi kapatır (giriş ekranı yeniden şifre sorar)
 #
 # Öğrenci bilgisayarlarında X11 önerilir: Wayland, programların ekran görüntüsü almasına
 # (uzak masaüstü) ve kilit ekranının her zaman üstte kalmasına izin vermez.
@@ -39,6 +44,8 @@ SILENT=0
 UNINSTALL=0
 EXTRACT=""
 X11=""   # "" = sor, evet, hayir, geri
+AUTOLOGIN=""        # "" = varsayılan (açık; etkileşimli kurulumda hesap sorulur), evet, hayir, kaldir
+AUTOLOGIN_USER=""
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
@@ -62,6 +69,12 @@ while [ $# -gt 0 ]; do
     --x11) X11="evet" ;;
     --x11-yok) X11="hayir" ;;
     --wayland) X11="geri" ;;
+    --otomatik-giris)
+      AUTOLOGIN="evet"
+      case "${2:-}" in ""|-*) ;; *) shift; AUTOLOGIN_USER="$1" ;; esac ;;
+    --otomatik-giris=*) AUTOLOGIN="evet"; AUTOLOGIN_USER="${1#*=}" ;;
+    --otomatik-giris-yok) AUTOLOGIN="hayir" ;;
+    --otomatik-giris-kaldir) AUTOLOGIN="kaldir" ;;
     -h|--help|--yardim) usage; exit 0 ;;
     *) die "Bilinmeyen seçenek: $1 (yardım için --yardim)" ;;
   esac
@@ -89,8 +102,11 @@ if [ "$(id -u)" -ne 0 ]; then
   if command -v sudo >/dev/null 2>&1; then
     say "Yönetici yetkisi gerekiyor, sudo ile yeniden başlatılıyor..."
     case "$X11" in evet) X11ARG="--x11" ;; hayir) X11ARG="--x11-yok" ;; geri) X11ARG="--wayland" ;; *) X11ARG="" ;; esac
+    case "$AUTOLOGIN" in evet) ALARG="--otomatik-giris" ;; hayir) ALARG="--otomatik-giris-yok" ;; kaldir) ALARG="--otomatik-giris-kaldir" ;; *) ALARG="" ;; esac
+    # shellcheck disable=SC2086
     exec sudo sh "$0" ${ROLE:+--$ROLE} ${SERVER:+--sunucu "$SERVER"} ${GROUP:+--grup "$GROUP"} \
-      $( [ "$SILENT" -eq 1 ] && echo --sessiz ) $( [ "$UNINSTALL" -eq 1 ] && echo --kaldir ) $X11ARG
+      $( [ "$SILENT" -eq 1 ] && echo --sessiz ) $( [ "$UNINSTALL" -eq 1 ] && echo --kaldir ) $X11ARG \
+      $ALARG ${AUTOLOGIN_USER:+"$AUTOLOGIN_USER"}
   fi
   die "Bu kurulumu root olarak çalıştırın: sudo sh $0"
 fi
@@ -174,6 +190,7 @@ do_uninstall() {
   done
   rm -f /etc/lab-kilit/kurulum.json
   rmdir /etc/lab-kilit 2>/dev/null || true
+  autologin_off
   if ufw_active; then
     ufw delete allow "$CLIENT_FILE_PORT/tcp" >/dev/null 2>&1 || true
     for p in $SERVER_TCP_PORTS; do ufw delete allow "$p/tcp" >/dev/null 2>&1 || true; done
@@ -342,7 +359,140 @@ kilit ekranı daha kolay atlatılabilir.
   fi
 }
 
+# ---------------------------------------------------------------------------
+# Otomatik giriş: öğrenci bilgisayarı açılınca işletim sistemi şifre sormadan oturum açar
+# (ekranı Lab Kilit korur). Kaldırınca ya da --otomatik-giris-kaldir ile eski hâline döner.
+# ---------------------------------------------------------------------------
+
+AUTOLOGIN_LIGHTDM=/etc/lightdm/lightdm.conf.d/90-labkilit-otomatik-giris.conf
+AUTOLOGIN_SDDM=/etc/sddm.conf.d/90-labkilit-otomatik-giris.conf
+AUTOLOGIN_MARK="# labkilit-otomatik-giris"
+# Lab Kilit'in devre dışı bıraktığı eski otomatik giriş satırlarının öneki (geri alınırken silinir)
+AUTOLOGIN_OFF="#labkilit# "
+
+# Kurulumu başlatan kullanıcı (sudo / pkexec), yoksa açık oturumun sahibi. Root ve sistem hesapları hariç.
+detect_login_user() {
+  u="${SUDO_USER:-}"
+  if [ -z "$u" ] && [ -n "${PKEXEC_UID:-}" ]; then u=$(id -nu "$PKEXEC_UID" 2>/dev/null || true); fi
+  if [ -z "$u" ] || [ "$u" = "root" ]; then
+    u=""
+    if command -v loginctl >/dev/null 2>&1; then
+      for c in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $3}'); do
+        if [ "$c" != "root" ] && [ "$(id -u "$c" 2>/dev/null || echo 0)" -ge 1000 ]; then u="$c"; break; fi
+      done
+    fi
+  fi
+  [ "$u" = "root" ] && u=""
+  printf '%s' "$u"
+}
+
+# Dosyadaki etkin anahtar satırlarını (ör. autologin-user=) geri alınabilir biçimde yorum yapar.
+comment_keys() {
+  f="$1"; shift
+  [ -f "$f" ] || return 0
+  for k in "$@"; do
+    sed -i -E "s/^([[:space:]]*${k}[[:space:]]*=)/${AUTOLOGIN_OFF}\1/" "$f"
+  done
+}
+
+# SDDM için masaüstü oturumu: son kullanılan, yoksa (X11 ayarlıysa X11) ilk bulunan.
+sddm_session() {
+  s=$(sed -n 's/^Session=//p' /var/lib/sddm/state.conf 2>/dev/null | tail -n 1)
+  if [ -z "$s" ]; then
+    if [ -f "$SDDM_CONF" ]; then
+      s=$(ls /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)
+    else
+      s=$(ls /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)
+    fi
+  fi
+  if [ -n "$s" ]; then basename "$s"; fi
+}
+
+autologin_off() {
+  rm -f "$AUTOLOGIN_LIGHTDM" "$AUTOLOGIN_SDDM"
+  for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf /etc/gdm/custom.conf; do
+    [ -f "$f" ] || continue
+    sed -i "/^${AUTOLOGIN_MARK}\$/,+2d" "$f"
+  done
+  for f in /etc/lightdm/lightdm.conf /etc/sddm.conf /etc/gdm3/daemon.conf /etc/gdm3/custom.conf /etc/gdm/custom.conf; do
+    [ -f "$f" ] && sed -i "s/^${AUTOLOGIN_OFF}//" "$f"
+  done
+  return 0
+}
+
+autologin_on() {
+  u="$1"
+  id "$u" >/dev/null 2>&1 || { say "UYARI: '$u' kullanıcısı yok, otomatik giriş ayarlanmadı."; return 0; }
+  [ "$u" = "root" ] && { say "UYARI: root için otomatik giriş ayarlanmaz."; return 0; }
+  autologin_off
+  dm=$(detect_dm)
+  case "$dm" in
+    lightdm)
+      mkdir -p /etc/lightdm/lightdm.conf.d
+      # lightdm.conf, conf.d dosyalarından sonra okunur: oradaki eski ayar bizimkini ezmesin.
+      comment_keys /etc/lightdm/lightdm.conf autologin-user autologin-user-timeout
+      printf '# Lab Kilit: öğrenci bilgisayarı şifre sormadan açılır (geri almak için: --otomatik-giris-kaldir)\n[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$u" > "$AUTOLOGIN_LIGHTDM"
+      # Bazı dağıtımlarda (Ubuntu) LightDM otomatik girişi "autologin" grubundaki kullanıcılara izin verir.
+      if getent group autologin >/dev/null 2>&1; then usermod -aG autologin "$u" 2>/dev/null || true; fi
+      ;;
+    gdm3|gdm)
+      f=$(gdm_conf)
+      [ -f "$f" ] || { mkdir -p "$(dirname "$f")"; printf '[daemon]\n' > "$f"; }
+      comment_keys "$f" AutomaticLoginEnable AutomaticLogin
+      if grep -q '^\[daemon\]' "$f"; then
+        sed -i "/^\[daemon\]/a ${AUTOLOGIN_MARK}\nAutomaticLoginEnable=true\nAutomaticLogin=$u" "$f"
+      else
+        printf '\n[daemon]\n%s\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$AUTOLOGIN_MARK" "$u" >> "$f"
+      fi
+      ;;
+    sddm)
+      mkdir -p /etc/sddm.conf.d
+      # /etc/sddm.conf, conf.d dosyalarını ezer.
+      comment_keys /etc/sddm.conf User Session
+      s=$(sddm_session)
+      printf '# Lab Kilit: öğrenci bilgisayarı şifre sormadan açılır (geri almak için: --otomatik-giris-kaldir)\n[Autologin]\nUser=%s\nSession=%s\nRelogin=false\n' "$u" "$s" > "$AUTOLOGIN_SDDM"
+      ;;
+    *)
+      say "UYARI: Giriş yöneticisi tanınmadı (${dm:-bilinmiyor}); otomatik giriş ayarlanamadı. Sistem ayarlarından elle açın."
+      return 0
+      ;;
+  esac
+  say "Otomatik giriş açıldı: bilgisayar '$u' hesabıyla şifre sormadan açılır ($dm)."
+  say "  Geri almak için: sudo sh $(basename "$0") --otomatik-giris-kaldir"
+}
+
+# Öğrenci kurulumunda otomatik giriş (varsayılan: açık, kurulumu yapan hesapla).
+autologin_wizard() {
+  [ "$AUTOLOGIN" = "hayir" ] && return 0
+  [ -n "$AUTOLOGIN_USER" ] || AUTOLOGIN_USER=$(detect_login_user)
+  if [ "$SILENT" -eq 0 ] && [ "$AUTOLOGIN" != "evet" ]; then
+    if use_dialog; then
+      AUTOLOGIN_USER=$(whiptail --title "Otomatik giriş" --inputbox \
+        "Bilgisayar açılınca işletim sistemi şifre sormadan bu hesapla oturum açsın.\nEkranı Lab Kilit korur.\n\nHesap adı (boş bırakırsanız otomatik giriş ayarlanmaz):" \
+        13 74 "$AUTOLOGIN_USER" 3>&1 1>&2 2>&3) || AUTOLOGIN_USER=""
+    else
+      printf 'Bilgisayar açılınca şifre sormadan oturum açılacak hesap (boş: otomatik giriş yok) [%s]: ' "$AUTOLOGIN_USER"
+      read -r ans || ans=""
+      [ -n "$ans" ] && AUTOLOGIN_USER="$ans"
+      [ "$ans" = "-" ] && AUTOLOGIN_USER=""
+    fi
+  fi
+  if [ -z "$AUTOLOGIN_USER" ]; then
+    say "Otomatik giriş ayarlanmadı (hesap belirlenemedi). Ayarlamak için: sudo sh $(basename "$0") --otomatik-giris <kullanıcı>"
+    return 0
+  fi
+  autologin_on "$AUTOLOGIN_USER"
+}
+
 [ "$UNINSTALL" -eq 1 ] && do_uninstall
+
+# Yalnızca otomatik giriş ayarı istendiyse paket kurmadan çık.
+if [ "$AUTOLOGIN" = "kaldir" ]; then autologin_off; say "Otomatik giriş kapatıldı; giriş ekranı yeniden şifre sorar."; exit 0; fi
+if [ -z "$ROLE" ] && [ "$AUTOLOGIN" = "evet" ]; then
+  [ -n "$AUTOLOGIN_USER" ] || AUTOLOGIN_USER=$(detect_login_user)
+  [ -n "$AUTOLOGIN_USER" ] || die "Hesap belirlenemedi: --otomatik-giris <kullanıcı>"
+  autologin_on "$AUTOLOGIN_USER"; exit 0
+fi
 
 # Yalnızca X11 / Wayland ayarı istendiyse paket kurmadan çık.
 if [ -z "$ROLE" ] && [ "$X11" = "evet" ]; then enable_x11; exit 0; fi
@@ -410,6 +560,7 @@ fi
 
 if [ "$ROLE" != "ogretmen" ]; then
   x11_wizard
+  autologin_wizard
 fi
 
 say ""
