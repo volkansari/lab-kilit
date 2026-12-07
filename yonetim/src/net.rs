@@ -318,8 +318,13 @@ fn handle_mobile_offer(s: &mut crate::state::Shared, id: &str, hostname: &str, o
                 s.data.service_keys.insert(id.to_string(), key);
                 s.save();
             }
+            // Panel imzası: servis yalnızca sabitlediği panelin paketlerini kabul eder.
+            let usb = s.usb_hashes();
+            let msg = lab_common::sign::panel_message(&offer.eph_pub, &eph_pub, &data, &rev, &usb);
+            let panel_sig = s.panel_id.sign(&msg);
+            let panel_pub = s.panel_id.public();
             if let Some(tx) = s.clients.get(id).and_then(|c| c.tx.clone()) {
-                let _ = tx.send(ToClient::MobileKeys(SealedKeys { eph_pub, data, rev }));
+                let _ = tx.send(ToClient::MobileKeys(SealedKeys { eph_pub, data, rev, usb, panel_pub, panel_sig }));
             }
             s.log(format!("📱 {hostname}: çevrimdışı mobil kod anahtarları gönderildi"));
         }

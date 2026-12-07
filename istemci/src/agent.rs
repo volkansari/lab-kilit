@@ -69,6 +69,8 @@ pub struct Agent {
 struct SvcInfo {
     rev: String,
     keys: usize,
+    /// Servisin korumalı klasöründeki USB anahtar özetleri
+    usb: Vec<String>,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -130,7 +132,32 @@ impl Agent {
     fn can_unlock_later(&self) -> bool {
         self.to_server.is_some()
             || self.offline_mobile()
-            || self.cfg.bundle.as_ref().is_some_and(|b| b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })))
+            || !self.usb_keys().is_empty()
+    }
+
+    /// USB anahtarları: (SHA-256 özeti, öğretmen). Yönetimden gelen paket ve servisin korumalı
+    /// klasörü (panelin imzalı paketi ya da kurulum paketi) birleştirilir.
+    fn usb_keys(&self) -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = self
+            .cfg
+            .bundle
+            .as_ref()
+            .map(|b| {
+                b.keys
+                    .iter()
+                    .filter_map(|k| match &k.kind {
+                        KeyKind::Usb { token_hash, .. } => Some((token_hash.clone(), k.teacher.clone())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for h in self.svc.iter().flat_map(|s| s.usb.iter()) {
+            if !v.iter().any(|(x, _)| x == h) {
+                v.push((h.clone(), "USB anahtar".into()));
+            }
+        }
+        v
     }
 
     /// Açılışta anahtar olmadığı için ertelenen kilit, anahtar gelince devreye girer.
@@ -148,9 +175,8 @@ impl Agent {
     /// ya da bağlı yönetim panelinde mobil anahtar var. Yoksa açılışta kilit devreye girmez.
     fn has_unlock_key(&self) -> bool {
         self.offline_mobile()
-            || self.cfg.bundle.as_ref().is_some_and(|b| {
-                b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })) || (self.to_server.is_some() && b.mobile_unlock)
-            })
+            || !self.usb_keys().is_empty()
+            || (self.to_server.is_some() && self.cfg.bundle.as_ref().is_some_and(|b| b.mobile_unlock))
     }
 
     /// Yönetim bağlantısı olmadan mobil kod doğrulanabilir mi (servis anahtarları saklıyor)?
@@ -204,6 +230,7 @@ impl Agent {
             lessons: b.lessons,
             announcements: b.announcements,
             settings: b.settings,
+            has_usb: !self.usb_keys().is_empty(),
             keys: b.keys,
             hostname: self.hostname.clone(),
             group: self.cfg.group.clone(),
@@ -400,7 +427,7 @@ fn verify_offline(me: AgentRef, code: String) {
 /// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
 fn refresh_service(me: &AgentRef) {
     let st = match servis::call(&SvcReq::Status) {
-        Ok(SvcResp::Status { mobile_rev, mobile_keys, .. }) => Some(SvcInfo { rev: mobile_rev, keys: mobile_keys }),
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, .. }) => Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb }),
         _ => None,
     };
     {
@@ -1156,20 +1183,7 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
             }
         }
 
-        let usb_keys: Vec<(String, String)> = a
-            .cfg
-            .bundle
-            .as_ref()
-            .map(|b| {
-                b.keys
-                    .iter()
-                    .filter_map(|k| match &k.kind {
-                        KeyKind::Usb { token_hash, .. } => Some((token_hash.clone(), k.teacher.clone())),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let usb_keys = a.usb_keys();
         (settings.clone(), usb_keys, a.locked, a.usb_unlocked_hash.clone(), settings.blocked_processes.clone())
     };
 

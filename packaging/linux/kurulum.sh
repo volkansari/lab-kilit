@@ -26,6 +26,8 @@
 #                      kullanıcı verilmezse kurulumu yapan hesap). Tek başına da kullanılabilir.
 #   --otomatik-giris-yok    öğrenci kurulumunda otomatik giriş ayarlama
 #   --otomatik-giris-kaldir otomatik girişi kapatır (giriş ekranı yeniden şifre sorar)
+#   --anahtarlar <dosya>    panelin Kurulum penceresinin oluşturduğu anahtarlar.json (panel anahtarı
+#                      ve kilit açma anahtarları): bilgisayar yönetime bağlanmadan da açılabilir
 #
 # Öğrenci bilgisayarlarında X11 önerilir: Wayland, programların ekran görüntüsü almasına
 # (uzak masaüstü) ve kilit ekranının her zaman üstte kalmasına izin vermez.
@@ -46,6 +48,7 @@ EXTRACT=""
 X11=""   # "" = sor, evet, hayir, geri
 AUTOLOGIN=""        # "" = varsayılan (açık; etkileşimli kurulumda hesap sorulur), evet, hayir, kaldir
 AUTOLOGIN_USER=""
+KEYS=""             # --anahtarlar dosyası
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'HATA: %s\n' "$*" >&2; exit 1; }
@@ -75,6 +78,8 @@ while [ $# -gt 0 ]; do
     --otomatik-giris=*) AUTOLOGIN="evet"; AUTOLOGIN_USER="${1#*=}" ;;
     --otomatik-giris-yok) AUTOLOGIN="hayir" ;;
     --otomatik-giris-kaldir) AUTOLOGIN="kaldir" ;;
+    --anahtarlar) shift; KEYS="${1:-}" ;;
+    --anahtarlar=*) KEYS="${1#*=}" ;;
     -h|--help|--yardim) usage; exit 0 ;;
     *) die "Bilinmeyen seçenek: $1 (yardım için --yardim)" ;;
   esac
@@ -106,7 +111,7 @@ if [ "$(id -u)" -ne 0 ]; then
     # shellcheck disable=SC2086
     exec sudo sh "$0" ${ROLE:+--$ROLE} ${SERVER:+--sunucu "$SERVER"} ${GROUP:+--grup "$GROUP"} \
       $( [ "$SILENT" -eq 1 ] && echo --sessiz ) $( [ "$UNINSTALL" -eq 1 ] && echo --kaldir ) $X11ARG \
-      $ALARG ${AUTOLOGIN_USER:+"$AUTOLOGIN_USER"}
+      $ALARG ${AUTOLOGIN_USER:+"$AUTOLOGIN_USER"} ${KEYS:+--anahtarlar "$KEYS"}
   fi
   die "Bu kurulumu root olarak çalıştırın: sudo sh $0"
 fi
@@ -484,6 +489,8 @@ autologin_wizard() {
   autologin_on "$AUTOLOGIN_USER"
 }
 
+if [ -n "$KEYS" ] && [ ! -f "$KEYS" ]; then die "Anahtar dosyası bulunamadı: $KEYS"; fi
+
 [ "$UNINSTALL" -eq 1 ] && do_uninstall
 
 # Yalnızca otomatik giriş ayarı istendiyse paket kurmadan çık.
@@ -545,6 +552,10 @@ if [ "$ROLE" != "ogretmen" ]; then
 }
 EOF
   chmod 644 /etc/lab-kilit/kurulum.json
+  # Panel anahtarı ve kilit açma anahtarları servisin korumalı klasörüne (/var/lib/lab-kilit).
+  if [ -n "$KEYS" ]; then
+    /usr/bin/lab-istemci anahtar-yukle "$KEYS" || say "UYARI: anahtarlar aktarılamadı ($KEYS)."
+  fi
 fi
 
 if ufw_active; then

@@ -17,6 +17,9 @@
 ;   /OTOMATIKGIRIS=1 /OTOMATIKGIRISKULLANICI=ogrenci /OTOMATIKGIRISSIFRE=...   ayarla
 ;   /OTOMATIKGIRIS=0                                                         dokunma
 ; Sessiz güncellemelerde (önceki kurulum varsa) parametre verilmezse ayar değişmez.
+;
+; Anahtarlar (panelin Kurulum penceresinin oluşturduğu paketteki dosya; ağ yokken de açılabilsin):
+;   /ANAHTARLAR=\\sunucu\paylasim\anahtarlar.json
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -207,6 +210,28 @@ begin
     Result := AutoLoginCheck.Checked;
 end;
 
+{ /ANAHTARLAR=<dosya>: panelin Kurulum penceresinde oluşturulan anahtarlar.json (panel anahtarı ve
+  kilit açma anahtarları) Lab Kilit servisinin korumalı klasörüne aktarılır. }
+procedure ImportKeys;
+var
+  F: String;
+  Code: Integer;
+begin
+  F := ExpandConstant('{param:ANAHTARLAR|}');
+  if F = '' then
+    exit;
+  if not FileExists(F) then
+  begin
+    Log('Anahtar dosyası bulunamadı: ' + F);
+    if not WizardSilent then
+      MsgBox('Anahtar dosyası bulunamadı: ' + F, mbError, MB_OK);
+    exit;
+  end;
+  if not Exec(ExpandConstant('{app}\lab-kilit-servis.exe'), 'anahtar-yukle "' + F + '"', '',
+              SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log(Format('Anahtarlar aktarılamadı (çıkış kodu %d).', [Code]));
+end;
+
 procedure SetupAutoLogin;
 var
   User: String;
@@ -265,6 +290,8 @@ var
 begin
   if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') and AutoLoginWanted then
     SetupAutoLogin;
+  if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
+    ImportKeys;
   if (CurStep = ssPostInstall) and WizardIsComponentSelected('istemci') then
   begin
     { Sessiz güncelleme (ör. panelden "İndir ve Kur") sunucu/grup vermezse mevcut istemci

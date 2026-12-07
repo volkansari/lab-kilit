@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lab_common::net::{read_frame, write_frame};
-use lab_common::protocol::{MobileOffer, MobileSecret, SealedKeys};
+use lab_common::protocol::{KeyPackage, MobileOffer, MobileSecret, SealedKeys};
 use lab_common::release::{self, UPDATE_FETCH_FOLDER};
 use lab_common::sign::{self, Identity, PendingOffer};
 use lab_common::{totp, transfer, SERVER_FILE_PORT, SERVICE_PORT, VERSION};
@@ -35,6 +35,9 @@ pub enum SvcReq {
     MobileOffer,
     MobileInstall(SealedKeys),
     MobileVerify { code: String },
+    /// Korumalı klasördeki anahtarları yeniden oku (kurulumun `anahtar-yukle` komutundan sonra).
+    /// Yalnızca diskteki, yöneticinin yazdığı dosyaları okur; zararsızdır.
+    Reload,
     /// `version` sürümünü yönetimden (`server` adresi, dosya portu) çekip kur.
     Update { server: String, secret: String, version: String },
 }
@@ -42,7 +45,14 @@ pub enum SvcReq {
 /// Servis -> ajan
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum SvcResp {
-    Status { version: String, mobile_rev: String, mobile_keys: usize },
+    Status {
+        version: String,
+        mobile_rev: String,
+        mobile_keys: usize,
+        /// USB anahtarlarının SHA-256 özetleri (panelin imzalı paketinden ya da kurulum paketinden)
+        #[serde(default)]
+        usb: Vec<String>,
+    },
     Offer(MobileOffer),
     Ok,
     Verified { teacher: Option<String>, message: String },
@@ -98,13 +108,20 @@ pub fn update(server: &str, secret: &str, version: &str, mut progress: impl FnMu
 struct Store {
     rev: String,
     keys: Vec<MobileSecret>,
+    /// USB anahtarlarının SHA-256 özetleri
+    usb: Vec<String>,
 }
+
+/// Kurulum paketinden aktarılan anahtarların sürümü: ilk bağlantıda panel güncellerini gönderir.
+const PACKAGE_REV: &str = "kurulum";
 
 struct State {
     dir: PathBuf,
     id: Identity,
     pending: Option<PendingOffer>,
     store: Store,
+    /// Sabitlenmiş yönetim paneli açık anahtarı (`panel.pub`); yalnızca onun imzaladığı paketler kabul edilir.
+    panel_pub: Option<Vec<u8>>,
     fails: Vec<Instant>,
     used: HashSet<(u64, i64)>,
     updating: bool,
@@ -175,6 +192,108 @@ fn load_identity(dir: &Path) -> Result<Identity, String> {
     Identity::from_pkcs8(&bytes)
 }
 
+fn load_store(dir: &Path) -> Store {
+    fs::read(dir.join("mobil.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Sabitlenmiş panel anahtarı (`panel.pub`, base64).
+fn load_panel_pub(dir: &Path) -> Option<Vec<u8>> {
+    let text = fs::read_to_string(dir.join("panel.pub")).ok()?;
+    lab_common::b64::decode(text.trim()).filter(|k| k.len() == 32)
+}
+
+fn save_panel_pub(dir: &Path, key: &[u8]) -> Result<(), String> {
+    write_private(&dir.join("panel.pub"), lab_common::b64::encode(key).as_bytes())
+        .map_err(|e| format!("Panel anahtarı kaydedilemedi: {e}"))
+}
+
+/// Yönetimden gelen anahtar paketinin panel imzasını denetler. Sabitlenmiş panel anahtarı varsa
+/// paket yalnızca onunla imzalanmış olabilir. Yoksa (1.6'dan yükseltilen, kurulum paketi
+/// kullanılmadan kurulan bilgisayar) ilk imzalı paketin anahtarı sabitlenir. Dönen: sabitlenecek anahtar.
+/// 1.6 panelleri imza göndermez: panel anahtarı sabitlenmemişse geriye uyumluluk için kabul edilir.
+fn check_panel(pinned: Option<&[u8]>, service_eph: &[u8], sealed: &SealedKeys) -> Result<Option<Vec<u8>>, String> {
+    let msg = sign::panel_message(service_eph, &sealed.eph_pub, &sealed.data, &sealed.rev, &sealed.usb);
+    match pinned {
+        Some(pin) => {
+            if sealed.panel_pub != pin {
+                return Err("Anahtar paketi bu bilgisayarın bağlı olduğu yönetim panelinden gelmiyor; reddedildi. \
+                            Yönetim paneli değiştiyse panelden yeni kurulum paketi oluşturup kurun."
+                    .into());
+            }
+            if !sign::verify_panel(pin, &msg, &sealed.panel_sig) {
+                return Err("Anahtar paketinin panel imzası geçersiz; reddedildi.".into());
+            }
+            Ok(None)
+        }
+        None if sealed.panel_pub.is_empty() => Ok(None),
+        None => {
+            if !sign::verify_panel(&sealed.panel_pub, &msg, &sealed.panel_sig) {
+                return Err("Anahtar paketinin panel imzası geçersiz; reddedildi.".into());
+            }
+            Ok(Some(sealed.panel_pub.clone()))
+        }
+    }
+}
+
+/// `lab-istemci anahtar-yukle <dosya>`: kurulum paketindeki `anahtarlar.json` dosyasını (yönetici
+/// yetkisiyle) servisin korumalı klasörüne aktarır. Panel anahtarı her zaman sabitlenir; kilit açma
+/// anahtarları varsa saklanır ve bilgisayar yönetime hiç bağlanmadan da açılabilir.
+pub fn import_package(args: &[String]) {
+    let Some(path) = args.first() else {
+        eprintln!("Kullanım: lab-istemci anahtar-yukle <anahtarlar.json>");
+        std::process::exit(2);
+    };
+    let run = || -> Result<String, String> {
+        let text = fs::read_to_string(path).map_err(|e| format!("{path} okunamadı: {e}"))?;
+        let pkg: KeyPackage =
+            serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{path} geçersiz: {e}"))?;
+        if pkg.panel_pub.len() != 32 {
+            return Err("Anahtar dosyasında yönetim paneli anahtarı yok.".into());
+        }
+        let dir = service_dir();
+        prepare_dir(&dir)?;
+        save_panel_pub(&dir, &pkg.panel_pub)?;
+        let mut msg = "Yönetim paneli anahtarı kaydedildi.".to_string();
+        if !pkg.mobile.is_empty() || !pkg.usb.is_empty() {
+            let store = Store { rev: PACKAGE_REV.into(), keys: pkg.mobile, usb: pkg.usb };
+            let data = serde_json::to_vec(&store).map_err(|e| e.to_string())?;
+            write_private(&dir.join("mobil.json"), &data).map_err(|e| format!("Anahtarlar kaydedilemedi: {e}"))?;
+            msg = format!(
+                "{msg} {} mobil, {} USB anahtar kaydedildi; bilgisayar yönetime bağlanmadan da açılabilir.",
+                store.keys.len(),
+                store.usb.len()
+            );
+        }
+        // Çalışan servis yeni dosyaları okusun (çalışmıyorsa açılışta okur).
+        let _ = call(&SvcReq::Reload);
+        Ok(msg)
+    };
+    match run() {
+        Ok(m) => println!("{m}"),
+        Err(e) => {
+            eprintln!("Anahtarlar aktarılamadı: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// `lab-istemci panel-sifirla`: sabitlenmiş yönetim paneli anahtarını siler (yönetici). Panel başka bir
+/// bilgisayara taşındıysa kullanılır; bir sonraki imzalı paketin anahtarı sabitlenir.
+pub fn reset_panel() {
+    let dir = service_dir();
+    match fs::remove_file(dir.join("panel.pub")) {
+        Ok(()) => {
+            let _ = call(&SvcReq::Reload);
+            println!("Yönetim paneli anahtarı silindi; bir sonraki bağlantıda yeniden sabitlenir.");
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => println!("Sabitlenmiş panel anahtarı yok."),
+        Err(e) => {
+            eprintln!("Silinemedi (yönetici yetkisi gerekir): {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 impl State {
     fn save_store(&self) {
         let data = serde_json::to_vec(&self.store).unwrap_or_default();
@@ -214,7 +333,8 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    let store: Store = fs::read(dir.join("mobil.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let store = load_store(&dir);
+    let panel_pub = load_panel_pub(&dir);
 
     #[cfg(windows)]
     win::after_update(&dir);
@@ -241,6 +361,7 @@ pub fn run() {
         id,
         pending: None,
         store,
+        panel_pub,
         fails: Vec::new(),
         used: HashSet::new(),
         updating: false,
@@ -260,7 +381,12 @@ fn handle(state: StateRef, mut stream: TcpStream) {
     let resp = match req {
         SvcReq::Status => {
             let s = lock(&state);
-            SvcResp::Status { version: VERSION.into(), mobile_rev: s.store.rev.clone(), mobile_keys: s.store.keys.len() }
+            SvcResp::Status {
+                version: VERSION.into(),
+                mobile_rev: s.store.rev.clone(),
+                mobile_keys: s.store.keys.len(),
+                usb: s.store.usb.clone(),
+            }
         }
         SvcReq::MobileOffer => {
             let mut s = lock(&state);
@@ -277,20 +403,41 @@ fn handle(state: StateRef, mut stream: TcpStream) {
             let mut s = lock(&state);
             match s.pending.take() {
                 None => SvcResp::Error("Bekleyen anahtar teklifi yok".into()),
-                Some(p) => match sign::open(p, &sealed.eph_pub, &sealed.data)
-                    .and_then(|plain| serde_json::from_slice::<Vec<MobileSecret>>(&plain).map_err(|e| e.to_string()))
-                {
-                    Ok(keys) => {
-                        s.store = Store { rev: sealed.rev, keys };
-                        s.used.clear();
-                        s.save_store();
-                        SvcResp::Ok
+                Some(p) => {
+                    let checked = check_panel(s.panel_pub.as_deref(), &p.eph_pub, &sealed);
+                    match checked.and_then(|pin| {
+                        sign::open(p, &sealed.eph_pub, &sealed.data)
+                            .and_then(|plain| serde_json::from_slice::<Vec<MobileSecret>>(&plain).map_err(|e| e.to_string()))
+                            .map(|keys| (pin, keys))
+                    }) {
+                        Ok((pin, keys)) => {
+                            if let Some(pin) = pin {
+                                match save_panel_pub(&s.dir, &pin) {
+                                    Ok(()) => s.panel_pub = Some(pin),
+                                    Err(e) => eprintln!("[lab-kilit-servis] {e}"),
+                                }
+                            }
+                            s.store = Store { rev: sealed.rev, keys, usb: sealed.usb };
+                            s.used.clear();
+                            s.save_store();
+                            SvcResp::Ok
+                        }
+                        Err(e) => {
+                            eprintln!("[lab-kilit-servis] {e}");
+                            SvcResp::Error(e)
+                        }
                     }
-                    Err(e) => SvcResp::Error(e),
-                },
+                }
             }
         }
         SvcReq::MobileVerify { code } => lock(&state).verify(&code),
+        SvcReq::Reload => {
+            let mut s = lock(&state);
+            s.store = load_store(&s.dir);
+            s.panel_pub = load_panel_pub(&s.dir);
+            s.used.clear();
+            SvcResp::Ok
+        }
         SvcReq::Update { server, secret, version } => {
             let _ = stream.set_read_timeout(None);
             let (ok, message, restart_agent) = run_update(&state, &mut stream, &server, &secret, &version);
@@ -613,6 +760,38 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn panel() -> Identity {
+        Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap()
+    }
+
+    fn signed(p: &Identity, service_eph: &[u8]) -> SealedKeys {
+        let mut k = SealedKeys { eph_pub: vec![7; 32], data: b"sifreli".to_vec(), rev: "r".into(), usb: vec!["ab".into()], ..Default::default() };
+        k.panel_pub = p.public();
+        k.panel_sig = p.sign(&sign::panel_message(service_eph, &k.eph_pub, &k.data, &k.rev, &k.usb));
+        k
+    }
+
+    #[test]
+    fn panel_pinning() {
+        let (a, b) = (panel(), panel());
+        let eph = [1u8; 32];
+        // Sabitlenmiş anahtar yokken ilk imzalı paketin anahtarı sabitlenir.
+        assert_eq!(check_panel(None, &eph, &signed(&a, &eph)).unwrap(), Some(a.public()));
+        // Sabitlenmiş panelin paketi kabul edilir, başka panelinki reddedilir.
+        assert_eq!(check_panel(Some(&a.public()), &eph, &signed(&a, &eph)).unwrap(), None);
+        assert!(check_panel(Some(&a.public()), &eph, &signed(&b, &eph)).is_err());
+        // Başka bir teklif için atılmış imza ya da değiştirilmiş USB listesi kabul edilmez.
+        assert!(check_panel(Some(&a.public()), &[2u8; 32], &signed(&a, &eph)).is_err());
+        let mut k = signed(&a, &eph);
+        k.usb.push("cd".into());
+        assert!(check_panel(Some(&a.public()), &eph, &k).is_err());
+        assert!(check_panel(None, &eph, &k).is_err());
+        // İmzasız paket (1.6 paneli) yalnızca panel sabitlenmemişse kabul edilir.
+        let unsigned = SealedKeys { eph_pub: vec![7; 32], data: b"x".to_vec(), rev: "r".into(), ..Default::default() };
+        assert_eq!(check_panel(None, &eph, &unsigned).unwrap(), None);
+        assert!(check_panel(Some(&a.public()), &eph, &unsigned).is_err());
+    }
 
     #[test]
     fn rejects_unsigned_download() {

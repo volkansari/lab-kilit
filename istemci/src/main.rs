@@ -33,6 +33,8 @@ Kullanım:
   lab-istemci kur                     oturum açılışında otomatik başlat
   lab-istemci kaldir                  otomatik başlatmayı kaldır
   lab-istemci servis                  Lab Kilit servisi (yönetici yetkisiyle; kurulum ayarlar)
+  lab-istemci anahtar-yukle <dosya>   kurulum paketindeki anahtarlar.json'u servise aktarır (yönetici)
+  lab-istemci panel-sifirla           sabitlenmiş yönetim paneli anahtarını siler (panel taşındıysa)
   lab-istemci otomatik-giris-kur <kullanıcı>  Windows şifre sormadan bu hesapla açılsın (yönetici;
                                       şifre LABKILIT_OTOMATIK_GIRIS_SIFRE ortam değişkeninden)
   lab-istemci otomatik-giris-kaldir   otomatik girişi kapatır";
@@ -49,6 +51,8 @@ fn main() {
         Some("servis") => servis::run(),
         Some("servis-kur") => servis::install_task(),
         Some("servis-kaldir") => servis::uninstall_task(),
+        Some("anahtar-yukle") => servis::import_package(&args[1..]),
+        Some("panel-sifirla") => servis::reset_panel(),
         Some("otomatik-giris-kur") => otomatik_giris::install(&args[1..]),
         Some("otomatik-giris-kaldir") => otomatik_giris::uninstall(),
         Some("-h") | Some("--help") | Some("yardim") => println!("{HELP}"),

@@ -7,6 +7,10 @@
 //!   Ed25519 kimliği vardır. Servis imzalı geçici bir X25519 anahtarı sunar, yönetim paneli
 //!   anahtarları buna göre şifreler (ChaCha20-Poly1305). Ağı dinleyen ya da paketi taşıyan
 //!   istemci programı içeriği okuyamaz; paketi yalnızca o servis açabilir.
+//! - Panelin imzası: Yönetim panelinin de kalıcı bir Ed25519 kimliği vardır ve her anahtar paketini
+//!   imzalar. Servis panelin açık anahtarını sabitler (kurulum paketinden ya da ilk görüşte) ve yalnızca
+//!   onun imzaladığı paketleri kabul eder; öğrenci kendi anahtarını servise yükleyemez, öğretmen
+//!   anahtarlarını silemez.
 
 use ring::rand::SystemRandom;
 use ring::signature::{self, Ed25519KeyPair, KeyPair};
@@ -20,6 +24,32 @@ pub const RELEASE_PUBLIC_KEY: [u8; 32] = [
 
 const OFFER_CONTEXT: &[u8] = b"lab-kilit mobil anahtar teklifi v1";
 const KEY_CONTEXT: &[u8] = b"lab-kilit mobil anahtar v1";
+const PANEL_CONTEXT: &[u8] = b"lab-kilit panel anahtar paketi v1";
+
+/// Yönetim panelinin anahtar paketine attığı imzanın kapsadığı metin. Servisin bu teklif için ürettiği
+/// geçici anahtarı da içerir: imza başka bir teklife ya da başka bir bilgisayara taşınamaz.
+/// Parçalar uzunluklarıyla yazılır (sınırlar kaydırılarak başka bir anlam üretilemesin).
+pub fn panel_message(service_eph: &[u8], panel_eph: &[u8], data: &[u8], rev: &str, usb: &[String]) -> Vec<u8> {
+    let mut m = PANEL_CONTEXT.to_vec();
+    let mut part = |b: &[u8]| {
+        m.extend_from_slice(&(b.len() as u32).to_be_bytes());
+        m.extend_from_slice(b);
+    };
+    part(service_eph);
+    part(panel_eph);
+    part(data);
+    part(rev.as_bytes());
+    part(&(usb.len() as u32).to_be_bytes());
+    for h in usb {
+        part(h.as_bytes());
+    }
+    m
+}
+
+/// Yönetim panelinin imzasını denetler.
+pub fn verify_panel(panel_pub: &[u8], message: &[u8], sig: &[u8]) -> bool {
+    panel_pub.len() == 32 && verify_with(panel_pub, message, sig)
+}
 
 /// Bir sürüm dosyasının (SHA-256 listesi) resmi imzasını denetler.
 pub fn verify_release(message: &[u8], sig: &[u8]) -> bool {
@@ -47,6 +77,10 @@ impl Identity {
 
     pub fn public(&self) -> Vec<u8> {
         self.0.public_key().as_ref().to_vec()
+    }
+
+    pub fn sign(&self, message: &[u8]) -> Vec<u8> {
+        self.0.sign(message).as_ref().to_vec()
     }
 }
 
@@ -143,6 +177,25 @@ mod tests {
         let (pending, sig) = make_offer(&other).unwrap();
         // Başka bir kimliğin imzaladığı teklif, sabitlenmiş servis anahtarıyla kabul edilmez.
         assert!(seal(&id.public(), &pending.eph_pub, &sig, b"x").is_err());
+    }
+
+    #[test]
+    fn panel_signature_binds_offer_and_contents() {
+        let panel = Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap();
+        let other = Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap();
+        let usb = vec!["ab".to_string()];
+        let m = panel_message(b"svc", b"pan", b"data", "r1", &usb);
+        let sig = panel.sign(&m);
+        assert!(verify_panel(&panel.public(), &m, &sig));
+        // Başka bir panelin imzası, başka bir teklif, değişen içerik ya da USB listesi kabul edilmez.
+        assert!(!verify_panel(&other.public(), &m, &sig));
+        assert!(!verify_panel(&panel.public(), &panel_message(b"svX", b"pan", b"data", "r1", &usb), &sig));
+        assert!(!verify_panel(&panel.public(), &panel_message(b"svc", b"pan", b"dataX", "r1", &usb), &sig));
+        assert!(!verify_panel(&panel.public(), &panel_message(b"svc", b"pan", b"data", "r2", &usb), &sig));
+        assert!(!verify_panel(&panel.public(), &panel_message(b"svc", b"pan", b"data", "r1", &[]), &sig));
+        assert!(!verify_panel(&[], &m, &sig));
+        // Parça sınırları kaydırılamaz.
+        assert_ne!(panel_message(b"ab", b"c", b"", "", &[]), panel_message(b"a", b"bc", b"", "", &[]));
     }
 
     #[test]
