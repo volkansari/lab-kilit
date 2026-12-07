@@ -29,6 +29,10 @@ windows-sys = { version = "0.59", features = [
     # Otomatik giriş: Winlogon kayıt değerleri ve LSA gizli deposundaki şifre
     "Win32_System_Registry",
     "Win32_Security_Authentication_Identity",
+    # Bildirim alanı (sağ alt) simgesi
+    "Win32_UI_Shell",
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Gdi",
 ] }
 
 # Linux uzak masaüstü: X11 ekran görüntüsü ve XTEST ile fare/klavye (saf Rust, sistem kütüphanesi

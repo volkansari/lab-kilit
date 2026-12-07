@@ -23,6 +23,8 @@ mod popup;
 mod servis;
 mod servis_drive;
 mod transfer_ui;
+#[cfg(windows)]
+mod tray;
 
 const HELP: &str = "Lab Kilit İstemci
 

@@ -214,6 +214,15 @@ Yönetim paneli açılışta GitHub'daki son sürümü denetler. Yeni sürüm va
 - Açılıştaki denetim güncelleme penceresindeki kutuyla kapatılabilir.
 - Öğrenci bilgisayarları panel güncellendikten sonra **⬆ Güncelle** penceresinden güncellenir (aşağıda).
 
+### Öğrenci bilgisayarlarından uzaktan kaldırma
+Ana ekranda bilgisayarları seçip **🗑 Programı Kaldır**'a basın ve onaylayın.
+- Her bilgisayara, o bilgisayarın Lab Kilit servisine ve o ana bağlı, panelin anahtarıyla imzalı bir komut gider. Servis yalnızca sabitlediği panelin imzasını kabul eder; komut 10 dakika sonra geçersizdir. Bu yüzden ağdaki sahte bir "yönetim" bilgisayarları kaldıramaz.
+- Windows'ta kurulum programıyla kurulduysa onun kaldırıcısı çalışır (Programlar listesinden de silinir). Panelin kurulum paketiyle (`kur.bat`) kurulduysa `kaldir.bat` adımları uygulanır. Linux'ta paket (`apt-get purge lab-istemci`) ya da `kaldir.sh` adımları çalışır.
+- Gerekenler: istemci 1.8.0 veya üstü, Lab Kilit servisi çalışıyor ve bilgisayar çevrimiçi. Yönetim paneli de kurulu olan (öğretmen) bilgisayarlar uzaktan kaldırılmaz.
+
+### Bildirim alanı simgesi (Windows)
+Öğrenci bilgisayarında Lab Kilit, görev çubuğunun sağ altında simge olarak görünür. Üzerine gelince sürüm, yönetim bağlantısı ve grup; sağ tıklayınca **Lab Kilit durumu** ve **Öğretmene dosya gönder** seçenekleri çıkar. Öğrencinin programı kapatabileceği bir "Çıkış" seçeneği yoktur. Windows simgeyi "gizli simgeler" (^) altına koyabilir; her zaman görünmesi için görev çubuğu ayarlarından açılabilir.
+
 ### Öğrenci bilgisayarlarını uzaktan güncelleme
 
 Araç çubuğundaki **⬆ Güncelle** penceresi, öğrenci bilgisayarlarını yönetim panelinin sürümüne getirir. Bilgisayarları önce panel güncellenir, sonra istemciler.

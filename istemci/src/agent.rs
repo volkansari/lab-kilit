@@ -657,6 +657,42 @@ fn spawn_popup(me: &AgentRef, data: PopupData, ack_id: Option<u64>) {
     });
 }
 
+/// Bildirim alanı simgesinin durum metni (`short`: üzerine gelince görünen kısa hâli).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn status_text(me: &AgentRef, short: bool) -> String {
+    let a = lock(me);
+    let conn = match a.server_ip {
+        Some(ip) if a.to_server.is_some() => format!("Yönetime bağlı ({ip})"),
+        _ => "Yönetime bağlı değil".to_string(),
+    };
+    let group = a.cfg.bundle.as_ref().map(|b| b.group.clone()).filter(|g| !g.is_empty()).unwrap_or_else(|| a.cfg.group.clone());
+    let lock_state = if a.locked { "Kilitli" } else { "Kilit açık" };
+    if short {
+        let mut t = format!("Lab Kilit {VERSION}\n{conn}");
+        if !group.is_empty() {
+            t.push_str(&format!("\nGrup: {group}"));
+        }
+        return t;
+    }
+    let mut lines = vec![
+        format!("Sürüm: {VERSION}"),
+        format!("Bilgisayar: {}", a.hostname),
+        format!("Durum: {conn}"),
+        format!("Grup: {}", if group.is_empty() { "-" } else { group.as_str() }),
+        format!("Kilit: {lock_state}"),
+    ];
+    lines.push(format!(
+        "Lab Kilit servisi: {}",
+        match &a.svc {
+            Some(s) if s.keys > 0 => format!("çalışıyor ({} mobil anahtar)", s.keys),
+            Some(_) => "çalışıyor".to_string(),
+            None => "çalışmıyor".to_string(),
+        }
+    ));
+    lines.push(format!("Drive klasörü: {}", lab_common::util::drive_dir().display()));
+    lines.join("\n")
+}
+
 pub fn run(server: Option<String>, group: Option<String>) {
     // Yerel kontrol portu aynı zamanda tek örnek kilidi görevi görür.
     let ctrl = match TcpListener::bind(("127.0.0.1", LOCAL_CTRL_PORT)) {
@@ -792,6 +828,31 @@ pub fn run(server: Option<String>, group: Option<String>) {
     {
         let me = me.clone();
         thread::spawn(move || net_loop(me));
+    }
+
+    // Bildirim alanı (sağ alt) simgesi: programın çalıştığı ve bağlantı durumu görünür.
+    #[cfg(windows)]
+    {
+        let (tip_me, status_me) = (me.clone(), me.clone());
+        crate::tray::start(crate::tray::Tray {
+            tooltip: Box::new(move || status_text(&tip_me, true)),
+            on_status: Box::new(move || {
+                let body = status_text(&status_me, false);
+                let data = PopupData {
+                    kind: "message".into(),
+                    title: "Lab Kilit".into(),
+                    body,
+                    size: None,
+                    require_approval: false,
+                };
+                spawn_popup(&status_me, data, None);
+            }),
+            on_send: Box::new(|| {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = Command::new(exe).arg("gonder").spawn();
+                }
+            }),
+        });
     }
 
     // Ekran görüntüsü akışı ve Lab Kilit servisi durumu
