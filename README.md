@@ -296,7 +296,7 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 - Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Sayfa bir kez açıldıktan sonra internetsiz de çalışır (QR okutma için kamera izni ve ilk açılışta internet gerekir).
 - Tarayıcı verileri (site verileri/çerezler) silinirse anahtarlar da silinir; yeniden eklenmesi gerekir. iPhone'da Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre kullanılmazsa silebilir; bu yüzden ana ekrana ekleyin.
 - Her sürümde `LabKilitMobil-web-<sürüm>.zip` de yayımlanır; isterseniz kendi sunucunuzda yayınlayabilirsiniz (HTTPS gerekir, aksi hâlde kamera açılmaz).
-- Sürüm yayınında GitHub'daki `FIREBASE_SERVICE_ACCOUNT` gizli değeri tanımlıysa site kendiliğinden güncellenir (`mobil/firebase.json`, `mobil/.firebaserc`). Elle yükleme: `cd mobil && flutter build web --release --no-web-resources-cdn && firebase deploy --only hosting`.
+- Sürüm yayınında GitHub'daki `FIREBASE_SERVICE_ACCOUNT` gizli değeri tanımlıysa site kendiliğinden güncellenir (`mobil/firebase.json`, `mobil/.firebaserc`). Elle yükleme: `cd mobil && flutter build web --release --no-web-resources-cdn && firebase deploy --only hosting:labkilit`.
 
 **Kendiniz derlemek için** ([Flutter](https://flutter.dev) kurulu olmalı; iPhone için macOS ve Xcode gerekir):
 ```bash

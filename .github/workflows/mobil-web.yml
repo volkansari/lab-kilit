@@ -78,5 +78,5 @@ jobs:
           umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
-          npx --yes firebase-tools@14 deploy --only hosting --non-interactive
+          npx --yes firebase-tools@14 deploy --only hosting:labkilit --non-interactive
           rm -f "$RUNNER_TEMP/firebase.json"
