@@ -61,6 +61,8 @@ pub struct Agent {
     /// Son mobil anahtar teklifi: (paket sürümü, zaman)
     offer_sent: Option<(String, Instant)>,
     updating: bool,
+    /// Açılışta kilitlenecekti ama kilidi açacak bir anahtar yoktu: anahtar gelince kilitlenir.
+    start_lock_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +131,26 @@ impl Agent {
         self.to_server.is_some()
             || self.offline_mobile()
             || self.cfg.bundle.as_ref().is_some_and(|b| b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })))
+    }
+
+    /// Açılışta anahtar olmadığı için ertelenen kilit, anahtar gelince devreye girer.
+    fn start_lock_if_keyed(&mut self, me: &AgentRef) {
+        if self.start_lock_pending && self.has_unlock_key() {
+            self.start_lock_pending = false;
+            if !self.locked {
+                self.log("Kilit açma anahtarı geldi, bilgisayar kilitlendi");
+                self.set_locked(me, true, None);
+            }
+        }
+    }
+
+    /// Kilit açma anahtarı tanımlı mı: servis çevrimdışı mobil anahtar saklıyor, USB anahtar kayıtlı
+    /// ya da bağlı yönetim panelinde mobil anahtar var. Yoksa açılışta kilit devreye girmez.
+    fn has_unlock_key(&self) -> bool {
+        self.offline_mobile()
+            || self.cfg.bundle.as_ref().is_some_and(|b| {
+                b.keys.iter().any(|k| matches!(k.kind, KeyKind::Usb { .. })) || (self.to_server.is_some() && b.mobile_unlock)
+            })
     }
 
     /// Yönetim bağlantısı olmadan mobil kod doğrulanabilir mi (servis anahtarları saklıyor)?
@@ -386,6 +408,7 @@ fn refresh_service(me: &AgentRef) {
         if a.svc != st {
             a.svc = st;
             a.push_lock_state();
+            a.start_lock_if_keyed(me);
         }
         a.send_info();
     }
@@ -615,10 +638,34 @@ pub fn run(server: Option<String>, group: Option<String>) {
         info_sent: None,
         offer_sent: None,
         updating: false,
+        start_lock_pending: false,
     }));
     if lock_on_start {
+        // Servisin çevrimdışı mobil anahtarları kilit kararından önce bilinsin.
+        refresh_service(&me);
         let mut a = lock(&me);
-        a.set_locked(&me, true, None);
+        if a.has_unlock_key() {
+            a.set_locked(&me, true, None);
+        } else {
+            // Kilidi açacak anahtar yok: kilitlenirse bilgisayar yalnızca yönetim panelinden açılabilirdi.
+            a.start_lock_pending = true;
+            a.log("Kilit açma anahtarı tanımlı değil; açılışta kilitlenmedi");
+            drop(a);
+            spawn_popup(
+                &me,
+                PopupData {
+                    kind: "message".into(),
+                    title: "Kilit anahtarı tanımlı değil".into(),
+                    body: "Bu bilgisayar için kilit açma anahtarı tanımlı değil, bu yüzden kilit ekranı devreye girmedi.\n\n\
+                           Yönetim panelinde Anahtarlar bölümünden bir mobil anahtar ya da USB anahtar oluşturun. \
+                           Anahtar bu bilgisayara ulaşınca kilit kendiliğinden devreye girer."
+                        .into(),
+                    size: None,
+                    require_approval: false,
+                },
+                None,
+            );
+        }
     }
 
     // Yerel kontrol (dosya gönderme penceresi için)
@@ -928,6 +975,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.welcomed = true;
             a.apply_bundle(bundle);
             a.send_info();
+            a.start_lock_if_keyed(me);
             drop(a);
             maybe_offer_keys(me);
             start_drive_sync(me);
@@ -1050,8 +1098,12 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
                     lab_common::bell::play();
                 }
                 if settings.lock_at_lesson_end && !a.locked && ends {
-                    a.log("Ders bitti, bilgisayar kilitlendi");
-                    a.set_locked(me, true, None);
+                    if a.can_unlock_later() {
+                        a.log("Ders bitti, bilgisayar kilitlendi");
+                        a.set_locked(me, true, None);
+                    } else {
+                        a.log("Ders bitti, ancak kilit açma anahtarı ve yönetim bağlantısı olmadığı için kilitlenmedi");
+                    }
                 }
             }
         }
