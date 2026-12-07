@@ -58,6 +58,8 @@ pub struct DriveConfig {
     pub teachers: Vec<String>,
     /// Drive'ın taranma aralığı (saniye)
     pub poll_secs: u32,
+    /// Dosya sunucuya indirilince Drive'dan silinsin (çöp kutusuna). Sunucudaki kopya öğrencilere gitmeye devam eder.
+    pub delete_after_download: bool,
 }
 
 impl Default for DriveConfig {
@@ -73,6 +75,7 @@ impl Default for DriveConfig {
             folders: Vec::new(),
             teachers: Vec::new(),
             poll_secs: 60,
+            delete_after_download: false,
         }
     }
 }
@@ -102,6 +105,9 @@ pub struct DriveFileEntry {
     pub name: String,
     pub size: u64,
     pub version: String,
+    /// Drive'dan silindi; yalnızca sunucuda (önbellekte) duruyor. Yönetim panelinden kaldırılana
+    /// kadar öğrenci bilgisayarlarına gitmeye devam eder.
+    pub kept: bool,
 }
 
 /// Arayüzde gösterilen çalışma durumu (kaydedilmez).
@@ -344,6 +350,28 @@ impl DriveApi {
         let t = self.token()?;
         self.agent.delete(url).set("Authorization", &format!("Bearer {t}")).call().map_err(api_err)?;
         Ok(())
+    }
+
+    fn patch(&mut self, url: &str, query: &[(&str, &str)], body: Value) -> Result<(), String> {
+        let t = self.token()?;
+        let mut req = self.agent.request("PATCH", url).set("Authorization", &format!("Bearer {t}"));
+        for (k, v) in query {
+            req = req.query(k, v);
+        }
+        req.send_json(body).map_err(api_err)?;
+        Ok(())
+    }
+
+    /// İndirilen dosyayı Drive'dan kaldırır: çöp kutusuna taşır (30 gün geri alınabilir).
+    /// Dosya başka birine (ör. yükleyen öğretmene) aitse çöpe atılamaz; o zaman sınıf klasöründen çıkarılır.
+    pub fn remove_from_folder(&mut self, file_id: &str, folder_id: &str) -> Result<(), String> {
+        let url = format!("{FILES_URL}/{}", enc(file_id));
+        match self.patch(&url, &[("supportsAllDrives", "true")], json!({ "trashed": true })) {
+            Ok(()) => Ok(()),
+            Err(trash_err) => self
+                .patch(&url, &[("removeParents", folder_id), ("supportsAllDrives", "true")], json!({}))
+                .map_err(|e| format!("Drive'dan silinemedi ({trash_err}); klasörden de çıkarılamadı ({e})")),
+        }
     }
 
     /// Bağlı hesabın e-postası ve adı
@@ -786,12 +814,15 @@ pub fn start(sh: SharedRef) {
 
 /// Tüm klasörleri bir kez eşitler.
 fn sync_once(sh: &SharedRef, api: &mut DriveApi) -> Result<(), String> {
-    let folders = lock(sh).data.drive.folders.clone();
+    let (folders, delete_after) = {
+        let s = lock(sh);
+        (s.data.drive.folders.clone(), s.data.drive.delete_after_download)
+    };
     let mut results: Vec<(String, Vec<DriveFileEntry>)> = Vec::new();
     let mut changed = 0usize;
     let mut errors = Vec::new();
     for f in &folders {
-        match sync_folder(api, f) {
+        match sync_folder(api, f, delete_after) {
             Ok((files, n, errs)) => {
                 changed += n;
                 errors.extend(errs.into_iter().map(|e| format!("{}: {e}", f.name)));
@@ -801,8 +832,14 @@ fn sync_once(sh: &SharedRef, api: &mut DriveApi) -> Result<(), String> {
         }
     }
     let mut s = lock(sh);
-    for (id, files) in results {
+    for (id, mut files) in results {
+        let snapshot = folders.iter().find(|f| f.id == id);
         if let Some(f) = s.data.drive.folders.iter_mut().find(|f| f.id == id) {
+            // Eşitleme sürerken panelden kaldırılan "yalnızca sunucuda" dosyalar geri gelmesin.
+            files.retain(|e| {
+                let was_kept = snapshot.is_some_and(|sn| sn.files.iter().any(|o| o.kept && o.id == e.id));
+                !was_kept || f.files.iter().any(|o| o.id == e.id)
+            });
             f.files = files;
         }
     }
@@ -819,7 +856,7 @@ fn sync_once(sh: &SharedRef, api: &mut DriveApi) -> Result<(), String> {
 }
 
 /// Bir klasörü önbellekle eşitler: (güncel liste, değişiklik sayısı, dosya hataları)
-fn sync_folder(api: &mut DriveApi, f: &DriveFolder) -> Result<(Vec<DriveFileEntry>, usize, Vec<String>), String> {
+fn sync_folder(api: &mut DriveApi, f: &DriveFolder, delete_after: bool) -> Result<(Vec<DriveFileEntry>, usize, Vec<String>), String> {
     let dir = cache_dir(&f.id);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let remote = api.list_files(&f.id)?;
@@ -829,34 +866,75 @@ fn sync_folder(api: &mut DriveApi, f: &DriveFolder) -> Result<(Vec<DriveFileEntr
     let mut errors = Vec::new();
     for (r, name, version) in plan_entries(remote) {
         let path = dir.join(&name);
-        if let Some(o) = old.get(r.id.as_str()) {
-            if o.version == version && o.name == name && path.is_file() {
-                out.push((*o).clone());
-                continue;
-            }
-        }
-        match api.download(&r, &path) {
-            Ok(size) => {
-                out.push(DriveFileEntry { id: r.id.clone(), name, size, version });
-                changed += 1;
-            }
-            Err(e) => {
-                errors.push(format!("{}: {e}", r.name));
-                // Eski sürüm varsa istemcilerde kalsın.
-                if let Some(o) = old.get(r.id.as_str()) {
-                    out.push((*o).clone());
+        let same = old
+            .get(r.id.as_str())
+            .filter(|o| o.version == version && o.name == name && path.is_file())
+            .map(|o| (*o).clone());
+        let mut entry = match same {
+            // Drive'da hâlâ duruyor (ör. çöpten geri alındı): artık "yalnızca sunucuda" değil
+            Some(o) => DriveFileEntry { kept: false, ..o },
+            None => match api.download(&r, &path) {
+                Ok(size) => {
+                    changed += 1;
+                    DriveFileEntry { id: r.id.clone(), name, size, version, kept: false }
                 }
+                Err(e) => {
+                    errors.push(format!("{}: {e}", r.name));
+                    // Eski sürüm varsa istemcilerde kalsın.
+                    if let Some(o) = old.get(r.id.as_str()) {
+                        out.push((*o).clone());
+                    }
+                    continue;
+                }
+            },
+        };
+        // İndirildi: istenirse Drive'dan silinir; sunucudaki kopya öğrencilere gitmeye devam eder.
+        if delete_after {
+            match api.remove_from_folder(&r.id, &f.id) {
+                Ok(()) => {
+                    entry.kept = true;
+                    changed += 1;
+                }
+                Err(e) => errors.push(format!("{}: {e}", r.name)),
             }
         }
+        out.push(entry);
     }
+    // Drive'dan silinmiş ama sunucuda tutulan dosyalar kalır (aynı adla yenisi yüklenmediyse).
+    let retained = retained_copies(&f.files, &out);
+    out.extend(retained);
     // Drive'dan silinenler önbellekten de silinir.
     for o in &f.files {
-        if !out.iter().any(|n| n.name == o.name) {
+        if !out.iter().any(|n| n.name.to_lowercase() == o.name.to_lowercase()) {
             let _ = fs::remove_file(dir.join(&o.name));
             changed += 1;
         }
     }
     Ok((out, changed, errors))
+}
+
+/// Önceki listede "yalnızca sunucuda" olan ve yeni listede (kimlik ya da adla) yer almayan dosyalar.
+fn retained_copies(old: &[DriveFileEntry], current: &[DriveFileEntry]) -> Vec<DriveFileEntry> {
+    old.iter()
+        .filter(|o| o.kept && !current.iter().any(|n| n.id == o.id || n.name.to_lowercase() == o.name.to_lowercase()))
+        .cloned()
+        .collect()
+}
+
+/// "Yalnızca sunucuda" duran bir dosyayı kaldırır: öğrenci bilgisayarlarından da silinir.
+pub fn remove_server_copy(sh: &SharedRef, folder_id: &str, name: &str) -> bool {
+    let mut s = lock(sh);
+    let Some(f) = s.data.drive.folders.iter_mut().find(|f| f.id == folder_id) else { return false };
+    let before = f.files.len();
+    f.files.retain(|e| !(e.kept && e.name == name));
+    if f.files.len() == before {
+        return false;
+    }
+    let _ = fs::remove_file(cache_dir(folder_id).join(sanitize_file_name(name)));
+    s.save();
+    s.push_bundles();
+    s.log(format!("☁ Drive: \"{name}\" sunucudan ve öğrenci bilgisayarlarından kaldırıldı"));
+    true
 }
 
 #[cfg(test)]
@@ -893,6 +971,17 @@ mod tests {
         assert_eq!(parse_folder_id("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp").as_deref(), Some("1AbCdEfGhIjKlMnOp"));
         assert_eq!(parse_folder_id("1AbCdEfGhIjKlMnOp").as_deref(), Some("1AbCdEfGhIjKlMnOp"));
         assert_eq!(parse_folder_id("kısa"), None);
+    }
+
+    #[test]
+    fn server_copies_retained() {
+        let e = |id: &str, name: &str, kept: bool| DriveFileEntry { id: id.into(), name: name.into(), size: 1, version: "v".into(), kept };
+        let old = vec![e("1", "Ödev.pdf", true), e("2", "Notlar.pdf", true), e("3", "Liste.xlsx", false), e("4", "Sunum.pptx", true)];
+        // 1 aynı adla yeniden yüklendi (yenisi geçerli), 4 çöpten geri alındı (Drive'da), 2 yalnızca sunucuda kalır,
+        // 3 Drive'dan silinmiş ama "yalnızca sunucuda" değildi: kaldırılır.
+        let current = vec![e("9", "ödev.pdf", false), e("4", "Sunum.pptx", false)];
+        let kept: Vec<String> = retained_copies(&old, &current).into_iter().map(|x| x.id).collect();
+        assert_eq!(kept, vec!["2"]);
     }
 
     #[test]

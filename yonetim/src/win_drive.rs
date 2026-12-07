@@ -193,6 +193,36 @@ impl DriveWin {
                     ui.end_row();
                 }
             });
+            // Drive'dan silinip yalnızca sunucuda duran dosyalar: öğrencilere gitmeye devam eder, buradan kaldırılır.
+            let mut remove_copy = None;
+            for f in &cfg.folders {
+                let kept: Vec<_> = f.files.iter().filter(|e| e.kept).collect();
+                if kept.is_empty() {
+                    continue;
+                }
+                egui::CollapsingHeader::new(format!("🗄 {}: yalnızca sunucuda {} dosya", f.name, kept.len()))
+                    .id_salt(("drive_kept", &f.id))
+                    .show(ui, |ui| {
+                        for e in kept {
+                            ui.horizontal(|ui| {
+                                ui.label(&e.name);
+                                ui.weak(lab_common::util::human_size(e.size));
+                                if ui
+                                    .small_button("🗑 Kaldır")
+                                    .on_hover_text("Sunucudan ve öğrenci bilgisayarlarından kaldırır (Drive'da zaten yok)")
+                                    .clicked()
+                                {
+                                    remove_copy = Some((f.id.clone(), e.name.clone()));
+                                }
+                            });
+                        }
+                    });
+            }
+            if let Some((folder, name)) = remove_copy {
+                if drive::remove_server_copy(sh, &folder, &name) {
+                    self.msg = Some((true, format!("\"{name}\" kaldırıldı.")));
+                }
+            }
             if let Some(id) = remove {
                 let mut s = lock(sh);
                 s.data.drive.folders.retain(|f| f.id != id);
@@ -319,6 +349,24 @@ impl DriveWin {
             }
             if !enabled {
                 ui.colored_label(Color32::from_rgb(190, 110, 20), "Eşitleme kapalıyken öğrenci bilgisayarlarındaki Drive dosyaları kaldırılır.");
+            }
+            let mut del = cfg.delete_after_download;
+            if ui.checkbox(&mut del, "Dosya sunucuya indirilince Drive'dan sil").changed() {
+                let mut s = lock(sh);
+                s.data.drive.delete_after_download = del;
+                s.save();
+                if del {
+                    s.drive_status.sync_now = true;
+                }
+                self.msg = Some((true, if del { "Açıldı: indirilen dosyalar Drive'dan silinecek." } else { "Kapatıldı: dosyalar Drive'da kalacak." }.into()));
+            }
+            if del {
+                ui.weak(
+                    "Dosyalar Drive'da çöp kutusuna taşınır (30 gün içinde geri alınabilir). Dosya bir öğretmene aitse \
+                     çöpe atılamaz; sınıf klasöründen çıkarılır. Sunucudaki kopya öğrencilere gitmeye devam eder; \
+                     kaldırmak için yukarıdaki \"yalnızca sunucuda\" listesini kullanın. Açıldığında klasörlerde \
+                     zaten bulunan dosyalar da silinir.",
+                );
             }
             ui.horizontal(|ui| {
                 if ui.add_enabled(enabled, egui::Button::new("🔄 Şimdi eşitle")).clicked() {

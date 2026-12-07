@@ -342,6 +342,10 @@ Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için b
 - **Tüm Sınıflar** klasörü bütün bilgisayarlara, grup klasörleri (ör. `10-A`) yalnızca o gruptaki bilgisayarlara gider.
 - Google Dokümanlar, E-Tablolar ve Slaytlar; `docx`, `xlsx` ve `pptx` olarak gönderilir. Alt klasörler eşitlenmez.
 - Eşitleme tek yönlüdür (Drive → öğrenci). Öğrencinin yerel kopyada yaptığı değişiklik Drive'a gitmez ve bir sonraki eşitlemede yerine Drive'daki sürüm gelir.
+- **İndirilince Drive'dan sil** (☁ Drive → Eşitleme, varsayılan kapalı):
+  - Açıkken dosya yönetim bilgisayarına indirildiği anda Drive'da çöp kutusuna taşınır (30 gün içinde geri alınabilir). Dosya yükleyen öğretmene aitse çöpe atılamaz; sınıf klasöründen çıkarılır.
+  - Sunucudaki kopya öğrencilere gitmeye devam eder ve panelde **yalnızca sunucuda** olarak listelenir. **🗑 Kaldır** ile sunucudan ve öğrenci bilgisayarlarından silinir.
+  - Aynı adla yeni bir dosya yüklenirse sunucudaki eski kopyanın yerini alır.
 
 **Kurulum (yönetim panelinde ☁ Drive)**
 1. Bir Google Cloud projesi hazırlayın (bir kez yapılır):
