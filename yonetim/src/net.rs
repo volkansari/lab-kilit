@@ -137,7 +137,9 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 ext: ClientExt { update: prev_update, ..Default::default() },
             },
         );
-        s.data.known.insert(id.clone(), KnownClient { hostname: hostname.clone(), ip: ip.clone(), os, group });
+        // Ağ kartları bağlantılar arasında korunur (bilgisayar kapalıyken uyandırmak için).
+        let nics = s.data.known.get(&id).map(|k| k.nics.clone()).unwrap_or_default();
+        s.data.known.insert(id.clone(), KnownClient { hostname: hostname.clone(), ip: ip.clone(), os, group, nics });
         s.save();
         s.log(format!("{hostname} ({ip}) bağlandı"));
         s.push_peers();
@@ -250,6 +252,14 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 s.repaint();
             }
             ToServer::Info(info) => {
+                let nics_changed = !info.nics.is_empty()
+                    && s.data.known.get(&id).is_some_and(|k| k.nics != info.nics);
+                if nics_changed {
+                    if let Some(k) = s.data.known.get_mut(&id) {
+                        k.nics = info.nics.clone();
+                    }
+                    s.save();
+                }
                 if let Some(c) = s.clients.get_mut(&id) {
                     c.ext.info = info;
                 }

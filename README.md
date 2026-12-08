@@ -25,6 +25,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
   - *Gruplar:* Sınıflar (10-A, 11-B…). Duyuru, bildirim ve komutlar gruba hedeflenebilir.
   - *Ağ:* IP adresi, kullanılan portlar, laboratuvar anahtarı.
 - **Hepsini Kilitle:** Tek tıkla tüm laboratuvarı kilitler.
+- **Hepsini Uyandır:** Kapalı bilgisayarları **Wake on LAN / Wake on WLAN** ile açar. Seçili bilgisayarlar için **⏰ Uyandır** düğmesi ve sağ tık menüsü de vardır (bkz. [Bilgisayarları uzaktan açma](#bilgisayarları-uzaktan-açma-wake-on-lan--wlan)).
 - **Kontrol:** Seçili bilgisayarlar, tüm çevrimiçi bilgisayarlar veya bir grup için kilitleme ve açma, mesaj gönderme, program veya web sayfası açma, kapatma, yeniden başlatma, oturum kapatma. Olay günlüğü de bu pencerededir.
 - **Uzak Masaüstü:** Bir bilgisayar kartına çift tıklayınca (veya sağ tık menüsünden ya da Kontrol penceresinden) öğrenci ekranı açılır. **Fare ve klavye ile kontrol** edilebilir: tıklama, sürükleme, tekerlek, kısayollar (Ctrl+C, Alt+Tab, Başlat tuşu düğmeleri) ve Türkçe karakterler dahil yazı. FPS 1–15 arası ayarlanır. Windows ve Linux X11 desteklenir; Wayland oturumunda ekran izlenemez ve kontrol edilemez (bkz. X11 önerisi). Ctrl+Alt+Del uzaktan gönderilemez. 1.6 öncesi istemciler yalnızca izlenir.
 - **Transfer:** Öğretmenden öğrencilere dosya gönderimi (çoklu dosya, sürükle-bırak, ilerleme çubuğu). Öğrencilerden gelen dosyalar da burada listelenir.
@@ -220,6 +221,17 @@ Ana ekranda bilgisayarları seçip **🗑 Programı Kaldır**'a basın ve onayla
 - Windows'ta kurulum programıyla kurulduysa onun kaldırıcısı çalışır (Programlar listesinden de silinir). Panelin kurulum paketiyle (`kur.bat`) kurulduysa `kaldir.bat` adımları uygulanır. Linux'ta paket (`apt-get purge lab-istemci`) ya da `kaldir.sh` adımları çalışır.
 - Gerekenler: istemci 1.8.0 veya üstü, Lab Kilit servisi çalışıyor ve bilgisayar çevrimiçi. Yönetim paneli de kurulu olan (öğretmen) bilgisayarlar uzaktan kaldırılmaz.
 
+### Bilgisayarları uzaktan açma (Wake on LAN / WLAN)
+Kapalı bilgisayarları **⏰ Hepsini Uyandır** (araç çubuğu), **⏰ Uyandır** (seçili bilgisayarlar) ya da kartın sağ tık menüsündeki **Uyandır** ile açın. Konsolda: `uyandir hepsi` veya `uyandir PC-05`.
+- İstemci, fiziksel ağ kartlarının MAC adreslerini (kablolu ve Wi-Fi) panele bildirir. Panel bunları saklar, bilgisayar kapalıyken de kullanır. Kartın ipucunda MAC adresleri ve kartlarda uyandırmanın durumu görünür.
+- Panel "sihirli paketi" genel yayına ve bilgisayarların ağlarının yayın adreslerine (UDP 9 ve 7) gönderir. Panel başka bir ağdaysa yönlendiriciler yayını geçirmez. O zaman aynı ağdaki açık 1.9+ bilgisayarlardan en fazla ikisi paketi kendi ağına yayar.
+- Lab Kilit servisi açılışta ağ kartlarında "sihirli paketle uyandır" ayarını açar:
+  - Windows: kartın güç yönetimi ve gelişmiş ayarları (`Wake on Magic Packet`, `Shutdown Wake-On-Lan` …), `powercfg /deviceenablewake`. Ayrıca **Hızlı başlatma** kapatılır; açıkken çoğu kart kapalı bilgisayarı uyandıramaz. Kart yeniden başlatılmaz, bağlantı kopmaz; bazı ayarlar ilk yeniden başlatmadan sonra etkinleşir.
+  - Linux: kablolu kartta `ethtool -s <kart> wol g`, Wi-Fi'da `iw phy <phy> wowlan enable magic-packet`, NetworkManager varsa bağlantıya kalıcı olarak `wake-on-lan` / `wake-on-wlan magic`. Paket `ethtool` ve `iw`'yi önerir.
+- **BIOS/UEFI'de de açık olmalıdır:** "Wake on LAN", "Power On by PCI-E/PCI", "Resume by LAN" gibi. "ErP / EuP / Deep Sleep" kapalı olmalıdır. Bu ayar yazılımla değiştirilemez.
+- Bilgisayar en az bir kez 1.9+ istemciyle bağlanmalı ki MAC adresi bilinsin.
+- **Wake on WLAN** çoğu bilgisayarda yalnızca **uyku** durumundan çalışır. Tamamen kapalı bilgisayar Wi-Fi üzerinden genellikle açılamaz; bunun için kablolu bağlantı gerekir.
+
 ### Bildirim alanı simgesi (Windows)
 Öğrenci bilgisayarında Lab Kilit, görev çubuğunun sağ altında simge olarak görünür. Üzerine gelince sürüm, yönetim bağlantısı ve grup; sağ tıklayınca **Lab Kilit durumu** ve **Öğretmene dosya gönder** seçenekleri çıkar. Öğrencinin programı kapatabileceği bir "Çıkış" seçeneği yoktur. Windows simgeyi "gizli simgeler" (^) altına koyabilir; her zaman görünmesi için görev çubuğu ayarlarından açılabilir.
 
@@ -272,6 +284,7 @@ lab-yonetim --konsol
 > mesaj Lütfen tahtaya bakın
 > dosya C:\odev\calisma.pdf
 > mobil Ayşe Yılmaz
+> uyandir hepsi
 ```
 
 ### Yönetim paneli şifresi

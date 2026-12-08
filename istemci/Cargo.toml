@@ -48,8 +48,9 @@ maintainer = "Lab Kilit <volkansari40@gmail.com>"
 copyright = "2026, Lab Kilit"
 license-file = ["../LICENSE", "0"]
 depends = "$auto"
-# Kilit ekranında video oynatmak için (resimler ffmpeg olmadan da gösterilir).
-recommends = "ffmpeg"
+# Kilit ekranında video oynatmak için (resimler ffmpeg olmadan da gösterilir);
+# ethtool / iw: ağ kartlarında Wake on LAN / WLAN'ı açmak için.
+recommends = "ffmpeg, ethtool, iw"
 section = "admin"
 # Lab Kilit servisini (systemd) etkinleştirir / kaldırır.
 maintainer-scripts = "../packaging/linux/istemci-deb"

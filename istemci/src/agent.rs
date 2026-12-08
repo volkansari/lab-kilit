@@ -67,6 +67,8 @@ pub struct Agent {
     updating: bool,
     /// Açılışta kilitlenecekti ama kilidi açacak bir anahtar yoktu: anahtar gelince kilitlenir.
     start_lock_pending: bool,
+    /// Fiziksel ağ kartları (Wake on LAN/WLAN için panele bildirilir)
+    nics: Vec<lab_common::wol::NetIface>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +81,8 @@ struct SvcInfo {
     drive_rev: String,
     /// Servisin kalıcı açık anahtarı (uzaktan kaldırma için panele bildirilir)
     service_pub: Vec<u8>,
+    /// Servisin ağ kartlarında uyandırmayı açma sonucu
+    wake: String,
 }
 
 type AgentRef = Arc<Mutex<Agent>>;
@@ -206,6 +210,8 @@ impl Agent {
             mobile_keys: self.svc.as_ref().map_or(0, |s| s.keys),
             control_error: crate::input::unavailable(),
             service_pub: self.svc.as_ref().map(|s| s.service_pub.clone()).unwrap_or_default(),
+            nics: self.nics.clone(),
+            wake: self.svc.as_ref().map(|s| s.wake.clone()).unwrap_or_default(),
         }
     }
 
@@ -436,8 +442,8 @@ fn verify_offline(me: AgentRef, code: String) {
 /// Lab Kilit servisinin durumunu yeniler; değiştiyse kilit ekranını ve yönetimi bilgilendirir.
 fn refresh_service(me: &AgentRef) {
     let st = match servis::call(&SvcReq::Status) {
-        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, service_pub, .. }) => {
-            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev, service_pub })
+        Ok(SvcResp::Status { mobile_rev, mobile_keys, usb, drive_rev, service_pub, wake, .. }) => {
+            Some(SvcInfo { rev: mobile_rev, keys: mobile_keys, usb, drive_rev, service_pub, wake })
         }
         _ => None,
     };
@@ -753,7 +759,24 @@ pub fn run(server: Option<String>, group: Option<String>) {
         direct_seen: None,
         updating: false,
         start_lock_pending: false,
+        nics: Vec::new(),
     }));
+
+    // Ağ kartları (MAC adresleri): panel bilgisayar kapalıyken uyandırabilsin.
+    {
+        let me = me.clone();
+        thread::spawn(move || loop {
+            let nics = crate::uyandirma::interfaces();
+            {
+                let mut a = lock(&me);
+                if a.nics != nics {
+                    a.nics = nics;
+                    a.send_info();
+                }
+            }
+            thread::sleep(Duration::from_secs(600));
+        });
+    }
     if lock_on_start {
         // Servisin çevrimdışı mobil anahtarları kilit kararından önce bilinsin.
         refresh_service(&me);
@@ -1220,6 +1243,17 @@ fn handle(me: &AgentRef, msg: ToClient) {
         ToClient::Update { version } => {
             drop(a);
             start_update(me, version);
+        }
+        ToClient::Wake { macs } => {
+            // Panel başka ağdayken bu bilgisayar kendi ağına sihirli paket yayar.
+            let macs: Vec<[u8; 6]> = macs.iter().filter_map(|m| lab_common::wol::parse_mac(m)).take(256).collect();
+            let bcasts: Vec<std::net::Ipv4Addr> = a.nics.iter().filter_map(|n| n.broadcast()).collect();
+            drop(a);
+            if !macs.is_empty() {
+                thread::spawn(move || {
+                    lab_common::wol::send(&macs, &bcasts);
+                });
+            }
         }
     }
 }

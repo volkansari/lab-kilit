@@ -64,6 +64,9 @@ pub enum SvcResp {
         /// Servisin kalıcı açık anahtarı (panel uzaktan kaldırma komutunu buna imzalar)
         #[serde(default)]
         service_pub: Vec<u8>,
+        /// Ağ kartlarında uyandırmayı (Wake on LAN/WLAN) açma sonucu
+        #[serde(default)]
+        wake: String,
     },
     Offer(MobileOffer),
     Ok,
@@ -370,6 +373,7 @@ pub fn run() {
     eprintln!("[lab-kilit-servis] {VERSION} çalışıyor, {} mobil anahtar", store.keys.len());
 
     crate::servis_drive::start(dir.clone());
+    crate::uyandirma::start_service();
     let state: StateRef = Arc::new(Mutex::new(State {
         dir,
         id,
@@ -403,6 +407,7 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                 usb: s.store.usb.clone(),
                 drive_rev: crate::servis_drive::account_rev(&s.dir),
                 service_pub: s.id.public(),
+                wake: crate::uyandirma::status(),
             }
         }
         SvcReq::MobileOffer => {

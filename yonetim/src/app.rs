@@ -25,6 +25,8 @@ struct CardInfo {
     v2: bool,
     thumb: Option<egui::TextureHandle>,
     screen_error: bool,
+    /// Uyandırma bilgisi (MAC adresleri ve servisin ayar sonucu); ipucunda gösterilir
+    wake: String,
 }
 
 enum Action {
@@ -36,6 +38,7 @@ enum Action {
     SendFile(Vec<String>),
     Power(PowerAction, Vec<String>),
     Uninstall(Vec<String>),
+    Wake(Vec<String>),
     Remove(String),
     Desktop(String),
 }
@@ -164,6 +167,21 @@ impl App {
                         };
                         self.toast(format!("{n} bilgisayar kilitleniyor"));
                     }
+                    if tool_button(ui, "⏰", "Hepsini Uyandır", Color32::from_rgb(230, 140, 20))
+                        .on_hover_text("Kapalı bilgisayarları Wake on LAN / WLAN ile açar")
+                        .clicked()
+                    {
+                        let text = {
+                            let mut s = lock(&self.sh);
+                            let ids: Vec<String> = s.clients.values().filter(|c| !c.online).map(|c| c.id.clone()).collect();
+                            if ids.is_empty() {
+                                "Tüm bilgisayarlar zaten açık".to_string()
+                            } else {
+                                s.wake(&ids).text()
+                            }
+                        };
+                        self.toast(text);
+                    }
                     if tool_button(ui, "🖥", "Kontrol", Color32::from_rgb(30, 120, 200)).clicked() {
                         self.control.open = true;
                     }
@@ -234,6 +252,7 @@ impl App {
                 .values()
                 .filter(|c| self.group_filter.as_ref().is_none_or(|g| c.group.eq_ignore_ascii_case(g)))
                 .map(|c| CardInfo {
+                    wake: wake_info(s.data.known.get(&c.id).map(|k| k.nics.as_slice()).unwrap_or_default(), &c.ext.info.wake),
                     id: c.id.clone(),
                     hostname: c.hostname.clone(),
                     ip: c.ip.clone(),
@@ -307,6 +326,9 @@ impl App {
                         }
                         if ui.button("🔌 Kapat").clicked() {
                             actions.push(Action::Power(PowerAction::Shutdown, sel.clone()));
+                        }
+                        if ui.button("⏰ Uyandır").on_hover_text("Kapalı bilgisayarları Wake on LAN / WLAN ile açar").clicked() {
+                            actions.push(Action::Wake(sel.clone()));
                         }
                         if ui
                             .button(RichText::new("🗑 Programı Kaldır").color(Color32::from_rgb(180, 30, 30)))
@@ -389,6 +411,10 @@ impl App {
                                     ui.close_menu();
                                 }
                                 ui.separator();
+                                if ui.button("⏰ Uyandır (Wake on LAN)").clicked() {
+                                    actions.push(Action::Wake(targets.clone()));
+                                    ui.close_menu();
+                                }
                                 for a in [PowerAction::Restart, PowerAction::Shutdown, PowerAction::Logoff] {
                                     if ui.button(a.label()).clicked() {
                                         actions.push(Action::Power(a, targets.clone()));
@@ -442,6 +468,10 @@ impl App {
             }
             Action::Power(p, ids) => self.confirm = Some((p, ids)),
             Action::Uninstall(ids) => self.uninstall_confirm = Some(ids),
+            Action::Wake(ids) => {
+                let text = lock(&self.sh).wake(&ids).text();
+                self.toast(text);
+            }
             Action::Desktop(id) => self.desktop.open_for(&self.sh, id),
             Action::Remove(id) => {
                 let mut s = lock(&self.sh);
@@ -738,13 +768,27 @@ fn client_card(ui: &mut egui::Ui, c: &CardInfo, selected: bool, thumbs: bool) ->
         p.text(rect.center_top() + vec2(0.0, status_y), Align2::CENTER_CENTER, status, FontId::proportional(12.5), accent);
     }
     resp.on_hover_text(format!(
-        "{}\nIP: {}\nSistem: {}\nSürüm: {}\nGrup: {}",
+        "{}\nIP: {}\nSistem: {}\nSürüm: {}\nGrup: {}\n{}",
         c.hostname,
         c.ip,
         c.os,
         if c.version.is_empty() { "-" } else { &c.version },
-        if c.group.is_empty() { "-" } else { &c.group }
+        if c.group.is_empty() { "-" } else { &c.group },
+        c.wake
     ))
+}
+
+/// Kart ipucundaki uyandırma satırı: MAC adresleri ve servisin ayar sonucu.
+fn wake_info(nics: &[lab_common::wol::NetIface], status: &str) -> String {
+    if nics.is_empty() {
+        return "Uyandırma: MAC adresi bilinmiyor".into();
+    }
+    let macs: Vec<String> = nics.iter().map(|n| format!("{} ({})", n.mac, if n.wireless { "Wi-Fi" } else { "kablolu" })).collect();
+    let mut t = format!("Uyandırma: {}", macs.join(", "));
+    if !status.is_empty() {
+        t.push_str(&format!("\nKartlarda uyandırma: {status}"));
+    }
+    t
 }
 
 impl eframe::App for App {
