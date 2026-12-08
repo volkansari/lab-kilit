@@ -34,7 +34,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kartlarda **öğrenci ekranlarının canlı önizlemesi** görünür (birkaç saniyede bir yenilenir; listenin üstündeki "🖼 Ekran önizlemesi" kutusuyla kapatılır). Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata ve güç komutlarına ulaşılır. Alt çubukta grup filtresi vardır.
 
 **İstemci**
-- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı. Sağ alt köşedeki **tahta QR kodu** telefonla okutulunca tahtanın adı, IP ve MAC adresi, sınıfı gelir; telefon kodu gösterir ve o sınıfa dosya gönderir (bkz. [Tahtayı okutma ve dosya gönderme](#tahtayı-okutma-ve-dosya-gönderme)).
 - **Dokunmatik ekranlarda** (akıllı tahta, dokunmatik dizüstü) mobil kod alanına parmakla dokununca sistemin ekran klavyesi açılır: Windows'ta Ekran Klavyesi (`osk.exe`), Linux'ta Onboard (yoksa kurulu ekran klavyesi: eta-keyboard, florence, matchbox-keyboard, xvkbd; GNOME'da ekran klavyesi ayarı da açılır). Fareyle tıklamada açılmaz. Ayrıca kod alanına tıklanınca ya da dokunulunca kartta **rakam tuş takımı** (0–9, Sil, Temizle) açılır; sistemin ekran klavyesi açılmasa da (ör. tahta dokunmayı fare tıklaması olarak gönderiyorsa ya da klavye tam ekran kilidin arkasında kalıyorsa) kod dokunarak girilir.
 - Öğretmen medya eklediyse kilit ekranı **tam ekran resim / video gösterisine** döner. Bir tuşa basılınca veya ekrana dokunulunca kod kartı açılır; 30 saniye işlem yapılmazsa gösteri sürer.
 - **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
@@ -327,6 +327,8 @@ Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden kom
 | Mesaj, zil, kapat / yeniden başlat / oturumu kapat, kapalıları uyandırma | | ✔ |
 | Duyuru, bildirim, kilit ekranı resim / videosu (gruba göre, en fazla 25 MB) | | ✔ |
 | Okul bilgileri, ders saatleri, genel ayarlar, gruplar | | ✔ |
+| Okuttuğu tahtanın sınıfına (isterse başka sınıflara da) dosya gönderme | ✔ | ✔ |
+| Tahta okutmadan, tüm sınıflara dosya gönderme | | ✔ |
 | Öğretmen anahtarı ekleme / silme | | ✔ (panel açılınca etkinleşir) |
 | Yönetici anahtarı ekleme / silme | | yalnızca yönetim panelinden |
 
@@ -342,6 +344,17 @@ Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden kom
 - **Anahtarlar:** kayıtlı anahtarları listeleme; yeni **öğretmen** anahtarı oluşturup QR kodunu gösterme ve öğretmen anahtarı silme. Yönetici anahtarları ve telefonun kendi anahtarı buradan silinemez.
 
 Telefon okul ekranındayken anahtarın hâlâ geçerli olduğunu her işlemden önce ve 30 saniyede bir denetler. Telefondan yapılan değişiklikler bilgisayarlara hemen gider; panel henüz almadıysa ekranda "yönetim paneli açılınca onun listesine de eklenecek" notu görünür.
+
+### Tahtayı okutma ve dosya gönderme
+
+Mobil kodla açılabilen her öğrenci bilgisayarının ve akıllı tahtanın kilit ekranının sağ alt köşesinde bir **tahta QR kodu** vardır. Telefondaki uygulamanın üst çubuğundaki **Tahtayı okut** (QR simgesi) düğmesiyle okutulur.
+
+- Tahtanın **adı**, **sınıfı**, **IP adresi** ve **MAC adresi** gösterilir (kopyalanabilir).
+- Telefondaki her anahtar için kilidi açacak **5 haneli kod** üretilir; kod tahtaya yazılır. Bunun için internet gerekmez.
+- Anahtar okula bağlıysa (mobil bulut) **Dosya gönder** düğmesi çıkar. Okutulan tahtanın sınıfı seçili gelir; öğretmen isterse başka sınıfları da seçer. Yönetici anahtarı **Sınıflar** sekmesindeki **Diğer → Dosya gönder** ile tahta okutmadan bir sınıfa ya da **tüm sınıflara** gönderebilir. Her tür dosya, en fazla 25 MB.
+- Dosya telefonda okulun ortak anahtarıyla şifrelenip parçalar hâlinde buluta yüklenir. Seçilen sınıflardaki açık bilgisayarlar birkaç saniyede indirir, özetini doğrular ve **`LabKilit/Drive/<sınıf>`** klasörüne koyar (tüm sınıflara gidenler `Tüm Sınıflar` klasörüne); ekranda "Öğretmenden yeni dosya" bildirimi çıkar. O sırada kapalı olan bilgisayarlar açılınca alır (parçalar bulutta 7 gün kalır). **Yönetim panelinin açık olması gerekmez.**
+- Yönetim paneli açılınca dosyayı sınıfın **Google Drive** klasörüne de koyar ([Google Drive paylaşımı](#google-drive-paylaşımı) kuruluysa; klasörde aynı adlı dosya varsa güncellenir). Böylece dosya Drive'da kalır, sonradan kurulan bilgisayarlara da gider. Drive eşitlemesi dosyayı bilgisayarda aynı yere yazar, iki kopya oluşmaz.
+- QR kodu gizli bilgi içermez; kilidi açmak ve dosya göndermek için telefonda panelden alınmış geçerli bir anahtar gerekir. Panelde silinen anahtarla dosya gönderilemez.
 
 - Komutlar açık ve internete bağlı bilgisayarlara birkaç saniyede ulaşır; 3 dakikadan eski komutlar uygulanmaz (kapalı bir bilgisayar sonradan açılınca eski "kilidi aç" komutunu uygulamaz).
 - Kalıcı değişiklikler (duyuru, medya, ayarlar…) bilgisayarlara hemen uygulanır. Yönetim paneli açılınca bunları kendi verisine alır ve sonraki paketlerle tüm bilgisayarlara gönderir; değişiklikler 30 gün saklanır.

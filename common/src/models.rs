@@ -377,6 +377,9 @@ impl MediaItem {
     }
 }
 
+/// Panelin Drive'da tüm bilgisayarlar için açtığı klasörün adı (sınıf klasörleri sınıf adını taşır).
+pub const DRIVE_ALL_FOLDER: &str = "Tüm Sınıflar";
+
 /// İstemcide eşitlenen bir Drive klasörünün içeriği.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]

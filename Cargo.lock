@@ -2215,6 +2215,7 @@ dependencies = [
  "image 0.25.10",
  "lab-common",
  "png 0.17.16",
+ "qrcode",
  "rfd",
  "screenshots",
  "serde",

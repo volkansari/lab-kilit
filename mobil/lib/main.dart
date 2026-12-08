@@ -9,6 +9,9 @@
 // sınıfı kilitler / açar; yönetici anahtarı duyuru, bildirim, kilit ekranı medyası, ayarlar ve
 // anahtarları da yönetir (bkz. bulut.dart, yonetim.dart). Yönetim panelinin açık olması gerekmez.
 //
+// Kilit ekranındaki tahta QR kodu okutulunca tahtanın adı, IP / MAC adresi ve sınıfı gösterilir,
+// kilidi açacak kod üretilir ve o sınıfa dosya gönderilebilir (bkz. tahta.dart).
+//
 // Web sürümü (Firebase Hosting) aynı koddan `flutter build web` ile derlenir. Anahtarlar yalnızca
 // telefonun tarayıcısında (localStorage) saklanır, sunucuya gönderilmez; sayfa bir kez açıldıktan
 // sonra çevrimdışı da çalışır (web/sw.js).
@@ -22,6 +25,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'tahta.dart';
 import 'totp.dart';
 import 'yonetim.dart';
 
@@ -191,6 +195,23 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Kilit ekranındaki tahta QR kodunu okutur: tahta bilgisi, kod ve dosya gönderme.
+  Future<void> _scanBoard() async {
+    final t = await Navigator.push<Tahta>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ScanPage<Tahta>(
+          parse: parseTahtaUri,
+          title: 'Tahtayı okut',
+          help: 'Tahtanın kilit ekranının sağ alt köşesindeki QR kodu çerçeveye alın.',
+          wrong: 'Bu bir Lab Kilit tahta kodu değil. Kilit ekranının sağ alt köşesindeki QR kodu okutun.',
+        ),
+      ),
+    );
+    if (t == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TahtaPage(tahta: t, keys: _keys)));
+  }
+
   Future<void> _deleteKey(int i) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -214,6 +235,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('Lab Kilit Mobil'),
         actions: [
+          IconButton(
+            tooltip: 'Tahtayı okut (kod ve dosya gönderme)',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: _scanBoard,
+          ),
           IconButton(
             tooltip: 'Hakkında',
             icon: const Icon(Icons.info_outline),
@@ -384,7 +410,14 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
   Future<void> _scan() async {
     final k = await Navigator.push<KeyLink>(
       context,
-      MaterialPageRoute(builder: (_) => const ScanPage()),
+      MaterialPageRoute(
+        builder: (_) => const ScanPage<KeyLink>(
+          parse: parseKeyUri,
+          help: 'Yönetim panelinde Anahtarlar → Kayıtlı Anahtarlar → "QR kodu göster" ile açılan kodu '
+              'çerçeveye alın. Anahtar okununca kendiliğinden kaydedilir.',
+          wrong: 'Bu bir Lab Kilit anahtarı değil. Yönetim panelindeki QR kodu okutun.',
+        ),
+      ),
     );
     if (k == null || !mounted) return;
     // Ad önce QR koddan (öğretmen adı), yoksa elle yazılandan alınır.
@@ -459,14 +492,19 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
 
 /// Yönetim panelindeki QR kodu kamerayla okur; geçerli bir Lab Kilit anahtarı bulunca
 /// `({name, secret})` ile kapanır.
-class ScanPage extends StatefulWidget {
-  const ScanPage({super.key});
+/// QR kod okutma sayfası; `parse` geçerli bir değer döndürünce sayfa onu döndürerek kapanır.
+class ScanPage<T> extends StatefulWidget {
+  const ScanPage({super.key, required this.parse, required this.help, required this.wrong, this.title = 'QR kodu okut'});
+  final T? Function(String) parse;
+  final String title;
+  final String help;
+  final String wrong;
 
   @override
-  State<ScanPage> createState() => _ScanPageState();
+  State<ScanPage<T>> createState() => _ScanPageState<T>();
 }
 
-class _ScanPageState extends State<ScanPage> {
+class _ScanPageState<T> extends State<ScanPage<T>> {
   final _controller = MobileScannerController(
     formats: const [BarcodeFormat.qrCode],
     detectionSpeed: DetectionSpeed.noDuplicates,
@@ -483,20 +521,20 @@ class _ScanPageState extends State<ScanPage> {
   void _onDetect(BarcodeCapture capture) {
     if (_done) return;
     for (final b in capture.barcodes) {
-      final k = parseKeyUri(b.rawValue ?? '');
+      final k = widget.parse(b.rawValue ?? '');
       if (k != null) {
         _done = true;
         Navigator.pop(context, k);
         return;
       }
     }
-    setState(() => _hint = 'Bu bir Lab Kilit anahtarı değil. Yönetim panelindeki QR kodu okutun.');
+    setState(() => _hint = widget.wrong);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('QR kodu okut')),
+      appBar: AppBar(title: Text(widget.title)),
       body: Stack(
         children: [
           MobileScanner(
@@ -526,9 +564,7 @@ class _ScanPageState extends State<ScanPage> {
               color: Colors.black54,
               padding: const EdgeInsets.all(16),
               child: Text(
-                _hint ??
-                    'Yönetim panelinde Anahtarlar → Kayıtlı Anahtarlar → "QR kodu göster" ile açılan kodu '
-                        'çerçeveye alın. Anahtar okununca kendiliğinden kaydedilir.',
+                _hint ?? widget.help,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white),
               ),

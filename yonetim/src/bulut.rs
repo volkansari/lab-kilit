@@ -422,7 +422,7 @@ fn apply_record(sh: &SharedRef, db: &Rtdb, sid: &str, id: &str, rec: &Kayit) -> 
         Ok(k) => k,
         Err(e) => return format!("{who}: işlem doğrulanamadı ({e})"),
     };
-    if !admin {
+    if !admin && !kayit.islem.teacher_allowed() {
         return format!("{who}: yönetici olmayan anahtarın işlemi reddedildi");
     }
     match apply_islem(sh, db, sid, key_id, kayit.islem) {
@@ -434,6 +434,10 @@ fn apply_record(sh: &SharedRef, db: &Rtdb, sid: &str, id: &str, rec: &Kayit) -> 
 fn apply_islem(sh: &SharedRef, db: &Rtdb, sid: &str, sender: u64, islem: Islem) -> Result<String, String> {
     if let Islem::MedyaEkle { medya, yukleme, parca, ozet } = &islem {
         return add_media(sh, db, sid, medya, yukleme, *parca, ozet);
+    }
+    if let Islem::DosyaGonder { ad, boyut, gruplar, yukleme, parca, ozet, tahta } = &islem {
+        let file = SentFile { ad, boyut: *boyut, gruplar, yukleme, parca: *parca, ozet, tahta: tahta.as_deref() };
+        return send_file(sh, db, sid, &file);
     }
     if let Islem::MedyaSil { no } = islem {
         let title = lock(sh).data.media.iter().find(|m| m.id == no).map(|m| m.title.clone());
@@ -532,10 +536,74 @@ fn apply_islem(sh: &SharedRef, db: &Rtdb, sid: &str, sender: u64, islem: Islem) 
             s.data.keys.retain(|k| k.id != no);
             "anahtar silindi".into()
         }
-        Islem::MedyaEkle { .. } | Islem::MedyaSil { .. } => unreachable!(),
+        Islem::MedyaEkle { .. } | Islem::MedyaSil { .. } | Islem::DosyaGonder { .. } => unreachable!(),
     };
     s.save();
     Ok(what)
+}
+
+/// Telefondan sınıflara gönderilen dosya.
+struct SentFile<'a> {
+    ad: &'a str,
+    boyut: u64,
+    gruplar: &'a [String],
+    yukleme: &'a str,
+    parca: u32,
+    ozet: &'a str,
+    tahta: Option<&'a str>,
+}
+
+/// Drive'da dosyanın konacağı klasörler: tüm sınıflara gidiyorsa "Tüm Sınıflar", değilse her
+/// sınıfın kendi klasörü. Klasörü olmayan sınıflar ikinci listede döner.
+fn file_folders<'a>(folders: &'a [crate::drive::DriveFolder], gruplar: &[String]) -> (Vec<&'a crate::drive::DriveFolder>, Vec<String>) {
+    if gruplar.is_empty() {
+        return (folders.iter().filter(|f| f.groups.is_empty()).take(1).collect(), Vec::new());
+    }
+    let mut found: Vec<&crate::drive::DriveFolder> = Vec::new();
+    let mut missing = Vec::new();
+    for g in gruplar {
+        let f = folders.iter().find(|f| f.groups.iter().any(|x| x.trim().eq_ignore_ascii_case(g.trim())));
+        match f {
+            Some(f) if !found.iter().any(|x| x.id == f.id) => found.push(f),
+            Some(_) => {}
+            None => missing.push(g.clone()),
+        }
+    }
+    (found, missing)
+}
+
+/// Telefonun gönderdiği dosya: öğrenci bilgisayarları buluttan zaten indirir; panel dosyayı
+/// sınıfların Google Drive klasörlerine de koyar (sonradan açılan bilgisayarlar ve öğretmenler için).
+fn send_file(sh: &SharedRef, db: &Rtdb, sid: &str, f: &SentFile<'_>) -> Result<String, String> {
+    Islem::check_file(f.ad, f.boyut, f.yukleme, f.parca)?;
+    let name = Islem::file_name(f.ad);
+    let target = if f.gruplar.is_empty() { "tüm sınıflar".to_string() } else { f.gruplar.join(", ") };
+    let from = f.tahta.filter(|t| !t.is_empty()).map(|t| format!(" ({t} tahtasından)")).unwrap_or_default();
+    let cfg = lock(sh).data.drive.clone();
+    if !(cfg.enabled && cfg.connected()) {
+        return Ok(format!("dosya gönderildi{from}: {name} → {target} (Google Drive bağlı değil; bilgisayarlar buluttan indirir)"));
+    }
+    let (folders, missing) = file_folders(&cfg.folders, f.gruplar);
+    if folders.is_empty() {
+        return Ok(format!("dosya gönderildi{from}: {name} → {target} (Drive'da bu sınıfların klasörü yok)"));
+    }
+    let keys: Vec<[u8; 32]> = {
+        let s = lock(sh);
+        std::iter::once(&s.data.bulut.teacher_key).chain(&s.data.bulut.old_teacher_keys).filter_map(|k| decode_key(k)).collect()
+    };
+    let data = download_parts(db, sid, &keys, f.boyut, f.yukleme, f.parca, f.ozet)?;
+    let mut api = crate::drive::DriveApi::new(&cfg);
+    let mut put = Vec::new();
+    for folder in folders {
+        api.put_file(&folder.id, &name, &data).map_err(|e| format!("{} klasörüne konamadı: {e}", folder.name))?;
+        put.push(folder.name.clone());
+    }
+    lock(sh).drive_status.sync_now = true;
+    let mut msg = format!("dosya gönderildi{from}: {name} → Drive: {}", put.join(", "));
+    if !missing.is_empty() {
+        msg.push_str(&format!(" (Drive klasörü olmayan sınıflar: {})", missing.join(", ")));
+    }
+    Ok(msg)
 }
 
 /// Telefonun parça parça yüklediği resim / videoyu indirir, doğrular ve kilit ekranı medyasına ekler.
@@ -561,4 +629,25 @@ fn add_media(sh: &SharedRef, db: &Rtdb, sid: &str, medya: &MediaItem, upload: &s
     s.data.media.push(item);
     s.save();
     Ok(format!("kilit ekranı medyası eklendi: {title}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::DriveFolder;
+
+    fn folder(id: &str, groups: &[&str]) -> DriveFolder {
+        DriveFolder { id: id.into(), name: id.into(), groups: groups.iter().map(|g| g.to_string()).collect(), files: Vec::new() }
+    }
+
+    #[test]
+    fn file_goes_to_class_folders() {
+        let folders = [folder("tum", &[]), folder("10a", &["10-A"]), folder("11b", &["11-B"])];
+        let (f, missing) = file_folders(&folders, &[]);
+        assert_eq!(f.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["tum"]);
+        assert!(missing.is_empty());
+        let (f, missing) = file_folders(&folders, &["10-a".into(), "11-B".into(), "12-C".into()]);
+        assert_eq!(f.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["10a", "11b"]);
+        assert_eq!(missing, ["12-C"]);
+    }
 }

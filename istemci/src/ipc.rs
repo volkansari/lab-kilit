@@ -23,6 +23,9 @@ pub struct LockScreenData {
     /// Kilit ekranında sırayla tam ekran gösterilecek, önbelleğe inmiş resim ve videolar.
     #[serde(default)]
     pub media: Vec<LockMedia>,
+    /// Tahta QR kodu (`lab_common::tahta`): telefon okutunca kodu gösterir, sınıfa dosya gönderir.
+    #[serde(default)]
+    pub qr: String,
 }
 
 /// Kilit ekranında gösterilecek, diskte hazır bir medya dosyası.

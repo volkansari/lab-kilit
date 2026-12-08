@@ -18,6 +18,8 @@ dependencies:
   cryptography: ^2.7.0
   image_picker: ^1.1.2
   qr_flutter: ^4.1.0
+  # Tahtaya dosya gönderme (her tür dosya; resmi Flutter eklentisi)
+  file_selector: ^1.0.3
 
 dev_dependencies:
   flutter_test:
