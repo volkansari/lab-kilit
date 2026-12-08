@@ -19,6 +19,8 @@ pub struct ClientConfig {
     /// Sunucudan alınan son yapılandırma (sunucuya ulaşılamazsa kullanılır)
     pub bundle: Option<ClientBundle>,
     pub shown_notifications: Vec<u64>,
+    /// Telefondan gönderilip indirilmiş dosyaların kayıt kimlikleri (bir dosya bir kez indirilir)
+    pub cloud_files: Vec<String>,
     /// Uzaktan güncelleme öncesindeki kilit durumu: yeni sürüm açılınca bir kez uygulanır.
     pub resume_locked: Option<bool>,
 }

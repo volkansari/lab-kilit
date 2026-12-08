@@ -257,6 +257,7 @@ impl Agent {
             connected: self.to_server.is_some(),
             // Bağlıyken kodu yönetim, bağlı değilken servis doğrular.
             mobile_unlock: (self.to_server.is_some() && b.mobile_unlock) || self.offline_mobile(),
+            qr: lab_common::tahta::TahtaQr::new(&self.hostname, &self.cfg.group, &self.cfg.id, &self.nics).uri(),
         }
     }
 
@@ -788,6 +789,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
                 if a.nics != nics {
                     a.nics = nics;
                     a.send_info();
+                    // Kilit ekranındaki tahta QR kodu IP / MAC adresini içerir.
+                    a.push_lock_state();
                 }
             }
             thread::sleep(Duration::from_secs(600));

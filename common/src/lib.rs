@@ -15,6 +15,7 @@ pub mod net;
 pub mod protocol;
 pub mod release;
 pub mod sign;
+pub mod tahta;
 pub mod totp;
 pub mod transfer;
 pub mod util;

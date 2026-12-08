@@ -7,19 +7,23 @@
 //! - Anlık komutlar (kilitle, kilidi aç, mesaj, zil, güç, uyandır) son birkaç dakikadansa uygulanır.
 //! - Yöneticinin kalıcı değişiklikleri (duyuru, medya, ayarlar…) paketin üzerine işlenir; panel
 //!   açılıp bunları kendi verisine aldığında (`bulut.son`) yeni paketle zaten gelirler.
+//! - Telefondan gönderilen dosyalar (öğretmen de gönderebilir) bu bilgisayarın sınıfını
+//!   hedefliyorsa buluttan indirilip sınıfın Drive klasörüne (`~/LabKilit/Drive/<sınıf>`) konur. Panel
+//!   açılınca dosyayı Google Drive'a da koyar; eşitleme aynı yere aynı dosyayı yazar.
 //! - Durum (`bilgisayarlar/{kimlik}`) değişince ve 5 dakikada bir okulun ortak anahtarıyla yazılır.
 
 use std::collections::HashSet;
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use lab_common::bulut::{
-    aad, apply_event, decode_key, download_upload, id_time_ms, BilgisayarDurumu, ImzaliListe, Islem, IslemKaydi, Istek, Kayit, Komut, Rtdb,
-    COMMAND_WINDOW_SECS,
+    aad, apply_event, decode_key, download_parts, download_upload, id_time_ms, targets_group, BilgisayarDurumu, ImzaliListe, Islem, IslemKaydi,
+    Istek, Kayit, Komut, Rtdb, COMMAND_WINDOW_SECS,
 };
-use lab_common::models::{BundleCloud, MediaItem};
+use lab_common::models::{BundleCloud, MediaItem, DRIVE_ALL_FOLDER};
 use lab_common::totp::unix_now;
 use lab_common::VERSION;
 use serde_json::Value;
@@ -151,22 +155,36 @@ fn process(me: &AgentRef, sid: &str, tree: &Value, seen: &mut HashSet<String>) {
     let mut ids: Vec<&String> = ops.keys().filter(|id| !seen.contains(*id)).collect();
     ids.sort();
     let mut added = Vec::new();
+    let mut files = Vec::new();
     for id in ids {
-        if id.as_str() <= son.as_str() {
-            // Panel bunu zaten uygulayıp pakete koydu.
+        // Panel uyguladıysa (`son`) değişiklik zaten pakettedir. Dosyalar yine de bakılır: bilgisayar
+        // gönderildiğinde kapalıydıysa parçalar buluttayken (7 gün) indirir.
+        let applied = id.as_str() <= son.as_str();
+        let too_old = id_time_ms(id).is_none_or(|t| now * 1000 - t > FILE_KEEP_SECS * 1000);
+        if applied && (too_old || lock(me).cfg.cloud_files.contains(id)) {
             seen.insert(id.clone());
             continue;
         }
         match open(sid, "islem", id, &ops[id]) {
             Opened::Ok { teacher, admin, plain } => {
                 seen.insert(id.clone());
-                if !admin {
-                    lock(me).log(format!("📱 {teacher}: yönetici olmayan anahtarın değişikliği reddedildi"));
+                let k = match serde_json::from_slice::<IslemKaydi>(&plain) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        eprintln!("[lab-istemci] Telefon değişikliği anlaşılamadı ({teacher}): {e}");
+                        continue;
+                    }
+                };
+                if !admin && !k.islem.teacher_allowed() {
+                    if !applied {
+                        lock(me).log(format!("📱 {teacher}: yönetici olmayan anahtarın değişikliği reddedildi"));
+                    }
                     continue;
                 }
-                match serde_json::from_slice::<IslemKaydi>(&plain) {
-                    Ok(k) => added.push((id.clone(), teacher, k.islem)),
-                    Err(e) => eprintln!("[lab-istemci] Telefon değişikliği anlaşılamadı ({teacher}): {e}"),
+                if let Islem::DosyaGonder { .. } = k.islem {
+                    files.push(FileJob { id: id.clone(), teacher, islem: k.islem });
+                } else if !applied {
+                    added.push((id.clone(), teacher, k.islem));
                 }
             }
             Opened::Rejected(e) => {
@@ -191,6 +209,9 @@ fn process(me: &AgentRef, sid: &str, tree: &Value, seen: &mut HashSet<String>) {
         drop(a);
         start_media(me);
     }
+    if !files.is_empty() {
+        start_files(me, files);
+    }
 }
 
 fn describe(islem: &Islem) -> String {
@@ -207,6 +228,7 @@ fn describe(islem: &Islem) -> String {
         Islem::MedyaDuzenle { .. } | Islem::MedyaSira { .. } => "kilit ekranı medyası düzenlendi".into(),
         Islem::MedyaSil { .. } => "kilit ekranı medyası silindi".into(),
         Islem::AnahtarEkle { .. } | Islem::AnahtarSil { .. } => "anahtar değişikliği (panel açılınca uygulanır)".into(),
+        Islem::DosyaGonder { ad, .. } => format!("dosya: {ad}"),
     }
 }
 
@@ -318,6 +340,109 @@ fn media_jobs(me: &AgentRef) -> Vec<MediaJob> {
             _ => None,
         })
         .collect()
+}
+
+// ---------------------------------------------------------------- Dosyalar
+
+/// Telefonun yüklediği dosya parçaları bulutta en az bu kadar kalır (panel 7 günde siler).
+const FILE_KEEP_SECS: i64 = 7 * 86400;
+/// Hatırlanan indirilmiş dosya kayıtları (en yeniler)
+const FILE_IDS_KEEP: usize = 500;
+
+struct FileJob {
+    id: String,
+    teacher: String,
+    islem: Islem,
+}
+
+static FILE_QUEUE: Mutex<Vec<FileJob>> = Mutex::new(Vec::new());
+static FILES_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Telefondan gönderilen dosyaları sırayla indirir (bu bilgisayarın sınıfına gidenler).
+fn start_files(me: &AgentRef, jobs: Vec<FileJob>) {
+    FILE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).extend(jobs);
+    if FILES_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let me = me.clone();
+    thread::spawn(move || {
+        loop {
+            let job = { let mut q = FILE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()); (!q.is_empty()).then(|| q.remove(0)) };
+            let Some(job) = job else { break };
+            receive_file(&me, job);
+        }
+        FILES_RUNNING.store(false, Ordering::SeqCst);
+        // Bu arada kuyruğa eklenen olduysa
+        if !FILE_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            start_files(&me, Vec::new());
+        }
+    });
+}
+
+/// Dosyanın yazılacağı klasör: tüm sınıflara gidiyorsa "Tüm Sınıflar", değilse bu bilgisayarın
+/// sınıfı (panelin Drive'da açtığı klasörlerle aynı adlar; Drive eşitlemesi aynı dosyayı aynı yere yazar).
+fn file_dir(gruplar: &[String], group: &str) -> std::path::PathBuf {
+    let folder = if gruplar.is_empty() || group.trim().is_empty() { DRIVE_ALL_FOLDER } else { group.trim() };
+    lab_common::util::drive_dir().join(lab_common::transfer::sanitize_file_name(folder))
+}
+
+fn receive_file(me: &AgentRef, job: FileJob) {
+    let Islem::DosyaGonder { ad, boyut, gruplar, yukleme, parca, ozet, tahta } = job.islem else { return };
+    let (group, sid, kt) = {
+        let a = lock(me);
+        if a.cfg.cloud_files.contains(&job.id) {
+            return;
+        }
+        let Some(c) = a.cfg.bundle.as_ref().and_then(|b| b.bulut.clone()) else { return };
+        let Some(kt) = decode_key(&c.kt) else { return };
+        (a.cfg.group.clone(), c.sid, kt)
+    };
+    let done = |a: &mut super::Agent| {
+        a.cfg.cloud_files.push(job.id.clone());
+        let n = a.cfg.cloud_files.len();
+        if n > FILE_IDS_KEEP {
+            a.cfg.cloud_files.drain(..n - FILE_IDS_KEEP);
+        }
+        a.cfg.save();
+    };
+    if !targets_group(&gruplar, &group) {
+        done(&mut lock(me));
+        return;
+    }
+    let name = Islem::file_name(&ad);
+    let dir = file_dir(&gruplar, &group);
+    let res = Islem::check_file(&ad, boyut, &yukleme, parca)
+        .and_then(|_| download_parts(&Rtdb::new(&sid), &sid, &[kt], boyut, &yukleme, parca, &ozet))
+        .and_then(|data| {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join(&name);
+            let tmp = dir.join(format!(".{name}.indiriliyor"));
+            fs::write(&tmp, &data).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                e.to_string()
+            })?;
+            Ok(path)
+        });
+    let mut a = lock(me);
+    match res {
+        Ok(path) => {
+            done(&mut a);
+            let from = match &tahta {
+                Some(t) if !t.is_empty() => format!("{} ({t} tahtasından)", job.teacher),
+                _ => job.teacher.clone(),
+            };
+            a.log(format!("📱 {from} dosya gönderdi: {name}"));
+            let body = format!("{from} bu bilgisayara dosya gönderdi:\n\n• {name}\n\nKlasör: {}", path.parent().unwrap_or(&dir).display());
+            show_message(me, a, "Öğretmenden yeni dosya".into(), body);
+        }
+        // Parçalar silinmişse (7 günden eski) dosya Drive eşitlemesiyle gelir; yeniden denenmez.
+        Err(e) if e.contains("bulunamadı") => {
+            done(&mut a);
+            a.log(format!("📱 {name}: buluttaki dosya artık yok ({e})"));
+        }
+        // Ağ hatası vb.: kayıt işaretlenmez, sonraki açılışta yeniden denenir.
+        Err(e) => a.log(format!("📱 Telefondan gelen dosya indirilemedi ({name}): {e}")),
+    }
 }
 
 // ---------------------------------------------------------------- Durum

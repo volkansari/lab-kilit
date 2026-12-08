@@ -28,12 +28,13 @@ use crate::state::{lock, SharedRef};
 pub use lab_common::gdrive::{export_format, plan_entries, RemoteFile};
 
 pub const ROOT_FOLDER_NAME: &str = "Lab Kilit Paylaşım";
-pub const ALL_FOLDER_NAME: &str = "Tüm Sınıflar";
+pub use lab_common::models::DRIVE_ALL_FOLDER as ALL_FOLDER_NAME;
 pub const SCOPE: &str = "https://www.googleapis.com/auth/drive";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
+const UPLOAD_URL: &str = "https://www.googleapis.com/upload/drive/v3/files";
 const ABOUT_URL: &str = "https://www.googleapis.com/drive/v3/about";
 const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 
@@ -411,6 +412,45 @@ impl DriveApi {
                 .patch(&url, &[("removeParents", folder_id), ("supportsAllDrives", "true")], json!({}))
                 .map_err(|e| format!("Drive'dan silinemedi ({trash_err}); klasörden de çıkarılamadı ({e})")),
         }
+    }
+
+    /// Dosyayı klasöre yükler. Klasörde aynı adlı dosya varsa içeriği güncellenir (öğrenci
+    /// bilgisayarlarında aynı adlı iki dosya olmasın). Dosya kimliğini döndürür.
+    pub fn put_file(&mut self, folder_id: &str, name: &str, data: &[u8]) -> Result<String, String> {
+        let existing = self.list_files(folder_id)?.into_iter().find(|f| f.name == name);
+        let t = self.token()?;
+        let auth = format!("Bearer {t}");
+        let resp = match existing {
+            Some(f) => self
+                .agent
+                .request("PATCH", &format!("{UPLOAD_URL}/{}", enc(&f.id)))
+                .query("uploadType", "media")
+                .query("supportsAllDrives", "true")
+                .query("fields", "id")
+                .set("Authorization", &auth)
+                .set("Content-Type", "application/octet-stream")
+                .send_bytes(data),
+            None => {
+                let boundary = format!("labkilit-{}", lab_common::crypto::sha256_hex(&lab_common::bulut::random_key()));
+                let meta = json!({ "name": name, "parents": [folder_id] }).to_string();
+                let mut body = format!(
+                    "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n"
+                )
+                .into_bytes();
+                body.extend_from_slice(data);
+                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                self.agent
+                    .post(UPLOAD_URL)
+                    .query("uploadType", "multipart")
+                    .query("supportsAllDrives", "true")
+                    .query("fields", "id")
+                    .set("Authorization", &auth)
+                    .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
+                    .send_bytes(&body)
+            }
+        };
+        let v: Value = resp.map_err(api_err)?.into_json().map_err(|e| e.to_string())?;
+        Ok(v["id"].as_str().unwrap_or_default().to_string())
     }
 
     /// Bağlı hesabın e-postası ve adı

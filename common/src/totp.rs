@@ -113,7 +113,7 @@ pub struct CloudRef<'a> {
 }
 
 /// RFC 3986: harf, rakam ve `-._~` dışındaki baytlar `%XX` olur.
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {

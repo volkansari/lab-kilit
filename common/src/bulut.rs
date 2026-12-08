@@ -254,7 +254,7 @@ pub struct IslemKaydi {
     pub islem: Islem,
 }
 
-/// Kalıcı değişiklik (yalnızca yönetici). Kimlikleri (`no`) telefon üretir; böylece bilgisayarlar ve
+/// Kalıcı değişiklik (dosya gönderme dışında yalnızca yönetici). Kimlikleri (`no`) telefon üretir; böylece bilgisayarlar ve
 /// panel aynı kaydı aynı kimlikle tutar. Tüm işlemler tekrar uygulanabilir (aynı sonucu verir).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "tur", rename_all = "snake_case")]
@@ -276,9 +276,40 @@ pub enum Islem {
     /// Yeni mobil anahtar (gizli değeri telefon üretir; panel açılınca bilgisayarlara dağıtılır).
     AnahtarEkle { no: u64, ogretmen: String, anahtar: String, yonetici: bool },
     AnahtarSil { no: u64 },
+    /// Telefondan sınıflara dosya (öğretmen de gönderebilir). `gruplar` boşsa tüm bilgisayarlar.
+    /// Dosya `parcalar/{yukleme}` altında şifreli parçalar hâlindedir; bilgisayarlar doğrudan indirir,
+    /// panel açılınca sınıfların Google Drive klasörlerine de koyar. `tahta`: okutulan tahtanın adı.
+    DosyaGonder {
+        ad: String,
+        boyut: u64,
+        gruplar: Vec<String>,
+        yukleme: String,
+        parca: u32,
+        ozet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tahta: Option<String>,
+    },
 }
 
 impl Islem {
+    /// Öğretmen anahtarının da gönderebildiği değişiklik mi?
+    pub fn teacher_allowed(&self) -> bool {
+        matches!(self, Islem::DosyaGonder { .. })
+    }
+
+    /// Gönderilen dosyanın diskteki adı (telefonun gönderdiğine güvenilmez).
+    pub fn file_name(ad: &str) -> String {
+        crate::transfer::sanitize_file_name(ad.trim())
+    }
+
+    /// Dosya gönderme işleminin boyut, parça ve ad bilgisini kontrol eder.
+    pub fn check_file(ad: &str, boyut: u64, yukleme: &str, parca: u32) -> Result<(), String> {
+        if ad.trim().is_empty() || ad.len() > 255 {
+            return Err("Geçersiz dosya adı".into());
+        }
+        check_parts(boyut, yukleme, parca)
+    }
+
     /// Medya öğesinin disk adı her yerde aynı biçimde hesaplanır (telefonun gönderdiğine güvenilmez).
     pub fn media_item(medya: &MediaItem) -> MediaItem {
         let mut m = medya.clone();
@@ -293,14 +324,23 @@ impl Islem {
         if crate::models::MediaKind::of(&medya.title).is_none() {
             return Err(format!("{}: desteklenmeyen dosya türü", medya.title));
         }
-        if medya.size == 0 || medya.size > MAX_UPLOAD || u64::from(parca) != medya.size.div_ceil(PART_SIZE) {
-            return Err("Dosya boyutu geçersiz (en fazla 25 MB)".into());
-        }
-        if yukleme.is_empty() || yukleme.len() > 40 || !yukleme.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err("Geçersiz yükleme".into());
-        }
-        Ok(())
+        check_parts(medya.size, yukleme, parca)
     }
+}
+
+/// Dosya grubu hedefliyor mu? (`gruplar` boşsa tüm bilgisayarlar)
+pub fn targets_group(gruplar: &[String], group: &str) -> bool {
+    gruplar.is_empty() || gruplar.iter().any(|g| g.trim().eq_ignore_ascii_case(group.trim()))
+}
+
+fn check_parts(size: u64, yukleme: &str, parca: u32) -> Result<(), String> {
+    if size == 0 || size > MAX_UPLOAD || u64::from(parca) != size.div_ceil(PART_SIZE) {
+        return Err("Dosya boyutu geçersiz (en fazla 25 MB)".into());
+    }
+    if yukleme.is_empty() || yukleme.len() > 40 || !yukleme.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Geçersiz yükleme".into());
+    }
+    Ok(())
 }
 
 pub fn clean_groups(v: &[String]) -> Vec<String> {
@@ -319,7 +359,7 @@ pub fn apply_to_bundle(b: &mut ClientBundle, islem: &Islem) {
         Islem::Okul { okul } => b.school = okul.clone(),
         Islem::DersSaatleri { dersler } => b.lessons = dersler.clone(),
         Islem::Ayarlar { ayarlar } => b.settings = ayarlar.clone(),
-        Islem::Gruplar { .. } | Islem::AnahtarEkle { .. } | Islem::AnahtarSil { .. } => {}
+        Islem::Gruplar { .. } | Islem::AnahtarEkle { .. } | Islem::AnahtarSil { .. } | Islem::DosyaGonder { .. } => {}
         Islem::DuyuruEkle { duyuru } => {
             b.announcements.retain(|a| a.id != duyuru.id);
             if duyuru.targets(&group) && !duyuru.is_expired(now) {
@@ -415,17 +455,24 @@ pub fn download_upload(
     digest: &str,
 ) -> Result<Vec<u8>, String> {
     Islem::check_upload(medya, upload, parts)?;
-    let mut data = Vec::with_capacity(medya.size as usize);
+    download_parts(db, sid, keys, medya.size, upload, parts, digest)
+}
+
+/// Yüklenen parçaları indirir, birleştirir ve boyut ile SHA-256 özetini doğrular (`download_upload`).
+#[cfg(feature = "gdrive")]
+pub fn download_parts(db: &Rtdb, sid: &str, keys: &[[u8; 32]], size: u64, upload: &str, parts: u32, digest: &str) -> Result<Vec<u8>, String> {
+    check_parts(size, upload, parts)?;
+    let mut data = Vec::with_capacity(size as usize);
     for i in 0..parts {
         let rec: Kayit = db.get(&format!("parcalar/{upload}/{i}"))?.ok_or_else(|| format!("parça {i} bulunamadı"))?;
         let a = aad("parca", sid, &format!("{upload}-{i}"));
         let plain = keys.iter().find_map(|k| rec.open_bytes(k, &a).ok()).ok_or_else(|| format!("parça {i} doğrulanamadı"))?;
         data.extend_from_slice(&plain);
-        if data.len() as u64 > medya.size {
+        if data.len() as u64 > size {
             return Err("dosya bozuk geldi".into());
         }
     }
-    if data.len() as u64 != medya.size || crate::crypto::sha256_hex(&data) != digest.to_ascii_lowercase() {
+    if data.len() as u64 != size || crate::crypto::sha256_hex(&data) != digest.to_ascii_lowercase() {
         return Err("dosya bozuk geldi".into());
     }
     Ok(data)
@@ -615,6 +662,7 @@ mod tests {
             r#"{"tur":"bildirim_ekle","bildirim":{"id":5,"title":"T","body":"B","end":"2026-12-15","size":"Medium","require_approval":true,"groups":[]}}"#,
             r#"{"tur":"medya_ekle","medya":{"id":9,"file":"","title":"afiş.png","kind":"Image","size":10,"seconds":10,"groups":[],"enabled":true},"yukleme":"1765180000000abcdef","parca":1,"ozet":"ab"}"#,
             r#"{"tur":"medya_duzenle","no":9,"etkin":false,"sure":null,"gruplar":null}"#,
+            r#"{"tur":"dosya_gonder","ad":"ödev 1.pdf","boyut":600000,"gruplar":["10-A","11-B"],"yukleme":"1765180000000abcdef","parca":2,"ozet":"ab","tahta":"Tahta 10-A"}"#,
             r#"{"tur":"medya_sil","no":9}"#,
             r#"{"tur":"okul","okul":{"name":"O","il":"","ilce":"","adres":"","telefon":"","faks":""}}"#,
             r#"{"tur":"ders_saatleri","dersler":[{"start_min":510,"end_min":550}]}"#,
@@ -631,6 +679,27 @@ mod tests {
         let k: IslemKaydi = serde_json::from_str(&format!(r#"{{"t":1,"islem":{}}}"#, samples[3])).unwrap();
         let Islem::MedyaEkle { medya, .. } = k.islem else { panic!() };
         assert_eq!(Islem::media_item(&medya).file, "9-afiş.png");
+    }
+
+    #[test]
+    fn file_sending_rules() {
+        let k: IslemKaydi = serde_json::from_str(
+            r#"{"t":1,"islem":{"tur":"dosya_gonder","ad":"../ödev 1.pdf","boyut":600000,"gruplar":["10-A"],"yukleme":"1765180000000abcdef","parca":2,"ozet":"ab"}}"#,
+        )
+        .unwrap();
+        assert!(k.islem.teacher_allowed());
+        assert!(!Islem::DuyuruSil { no: 1 }.teacher_allowed());
+        let Islem::DosyaGonder { ad, boyut, gruplar, yukleme, parca, tahta, .. } = k.islem else { panic!() };
+        assert_eq!(tahta, None);
+        assert!(Islem::check_file(&ad, boyut, &yukleme, parca).is_ok());
+        // Yol bileşenleri atılır: dosya yalnızca hedef klasöre yazılır.
+        assert!(!Islem::file_name(&ad).contains(['/', '\\']));
+        assert!(Islem::check_file(&ad, boyut, &yukleme, 3).is_err());
+        assert!(Islem::check_file("", 10, &yukleme, 1).is_err());
+        assert!(Islem::check_file("a.pdf", MAX_UPLOAD + 1, &yukleme, (MAX_UPLOAD + 1).div_ceil(PART_SIZE) as u32).is_err());
+        assert!(targets_group(&gruplar, "10-a"));
+        assert!(!targets_group(&gruplar, "11-B"));
+        assert!(targets_group(&[], ""));
     }
 
     #[test]

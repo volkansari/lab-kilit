@@ -43,6 +43,33 @@ struct LockApp {
     osk_at: Option<Instant>,
     /// Kilit kartındaki rakam tuş takımı açık (kod alanına tıklanınca / dokununca)
     keypad: bool,
+    /// Tahta QR kodunun görüntüsü (içerik değişince yeniden çizilir)
+    qr_tex: Option<(String, egui::TextureHandle)>,
+}
+
+/// Tahta QR kodunu (`lab_common::tahta`) ekranda keskin görünecek bir görüntüye çevirir.
+fn qr_texture(ctx: &egui::Context, uri: &str) -> Option<egui::TextureHandle> {
+    use qrcode::{Color, EcLevel, QrCode};
+    let code = QrCode::with_error_correction_level(uri, EcLevel::M).ok()?;
+    let n = code.width();
+    let colors = code.to_colors();
+    const QUIET: usize = 2; // beyaz kenar (çerçeve de beyaz)
+    const SCALE: usize = 6;
+    let side = (n + 2 * QUIET) * SCALE;
+    let mut img = egui::ColorImage::new([side, side], Color32::WHITE);
+    for y in 0..n {
+        for x in 0..n {
+            if colors[y * n + x] == Color::Dark {
+                for dy in 0..SCALE {
+                    let row = ((y + QUIET) * SCALE + dy) * side;
+                    for dx in 0..SCALE {
+                        img.pixels[row + (x + QUIET) * SCALE + dx] = Color32::BLACK;
+                    }
+                }
+            }
+        }
+    }
+    Some(ctx.load_texture("tahta-qr", img, egui::TextureOptions::NEAREST))
 }
 
 /// Kilit kartındaki rakam tuş takımının bir tuşu.
@@ -138,6 +165,7 @@ pub fn run() {
                 card_until: None,
                 osk_at: None,
                 keypad: false,
+                qr_tex: None,
             }))
         }),
     );
@@ -487,6 +515,28 @@ impl eframe::App for LockApp {
                         });
                     });
             });
+
+        // Tahta QR kodu: öğretmen telefonla okutunca tahtanın adı, IP / MAC adresi ve sınıfı gelir;
+        // telefon 5 haneli kodu gösterir ve bu sınıfa dosya gönderebilir.
+        if has_mobile && self.unlocked_at.is_none() && !d.qr.is_empty() {
+            if self.qr_tex.as_ref().is_none_or(|(uri, _)| *uri != d.qr) {
+                self.qr_tex = qr_texture(ctx, &d.qr).map(|t| (d.qr.clone(), t));
+            }
+            if let Some((_, tex)) = &self.qr_tex {
+                egui::Area::new(egui::Id::new("tahta_qr"))
+                    .anchor(Align2::RIGHT_BOTTOM, vec2(-20.0, -34.0))
+                    .order(egui::Order::Foreground)
+                    .show(ctx, |ui| {
+                        egui::Frame::default().fill(Color32::WHITE).corner_radius(10.0).inner_margin(8.0).show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add(egui::Image::new(tex).fit_to_exact_size(vec2(140.0, 140.0)));
+                                ui.label(RichText::new("📱 Telefonla okutun").size(12.0).strong().color(Color32::from_gray(40)));
+                                ui.label(RichText::new("kod ve dosya gönderme").size(11.0).color(Color32::from_gray(90)));
+                            });
+                        });
+                    });
+            }
+        }
 
         // Duyuru kartı
         if !anns.is_empty() {

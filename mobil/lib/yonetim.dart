@@ -16,6 +16,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'bulut.dart';
 import 'bulut_sifre.dart';
 import 'main.dart' show MobileKey;
+import 'tahta.dart' show DosyaGonderPage;
 import 'totp.dart';
 
 // ---------------------------------------------------------------- Yardımcılar
@@ -388,10 +389,13 @@ class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClie
                 _power(grup, 'Logoff', 'Oturumu kapat');
               case 'uyandir':
                 _wake(pcs);
+              case 'dosya':
+                Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DosyaGonderPage(okul: widget.okul, grup: grup)));
             }
           },
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'mesaj', child: ListTile(leading: Icon(Icons.message_outlined), title: Text('Mesaj gönder'))),
+            PopupMenuItem(value: 'dosya', child: ListTile(leading: Icon(Icons.upload_file), title: Text('Dosya gönder'))),
             PopupMenuItem(value: 'zil', child: ListTile(leading: Icon(Icons.notifications_active_outlined), title: Text('Zil çal'))),
             PopupMenuItem(value: 'uyandir', child: ListTile(leading: Icon(Icons.alarm), title: Text('Kapalıları uyandır'))),
             PopupMenuItem(value: 'kapat', child: ListTile(leading: Icon(Icons.power_settings_new), title: Text('Kapat'))),
