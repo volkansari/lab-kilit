@@ -25,6 +25,8 @@ pub struct ServerData {
     pub groups: Vec<String>,
     /// Yöneticinin atadığı grup (istemci kimliği -> grup)
     pub client_groups: HashMap<String, String>,
+    /// Yöneticinin verdiği ad (istemci kimliği -> ad); yoksa bilgisayarın kendi adı görünür
+    pub client_names: HashMap<String, String>,
     pub known: BTreeMap<String, KnownClient>,
     /// Bildirim kimliği -> onaylayan bilgisayarlar
     pub acks: HashMap<u64, Vec<String>>,
@@ -112,6 +114,8 @@ pub struct ClientExt {
     pub screen_sent: Option<(u32, u32, u8)>,
     /// Uzaktan güncellemenin durumu
     pub update: Option<UpdateState>,
+    /// İstemcinin bağlanırken bildirdiği ad (panelden verilen ad kaldırılınca eski istemcilerde kullanılır)
+    pub reported_name: String,
 }
 
 #[derive(Clone, Debug)]
@@ -542,6 +546,40 @@ impl Shared {
             }
         }
         set.into_iter().collect()
+    }
+
+    /// Bilgisayara Lab Kilit'te görünecek bir ad verir (boş: bilgisayarın kendi adı).
+    /// 1.11+ istemciler adı kilit ekranında, tahta QR kodunda ve mobilde de kullanır.
+    pub fn set_name(&mut self, id: &str, name: &str) {
+        let name = lab_common::protocol::clean_name(name);
+        if name.is_empty() {
+            self.data.client_names.remove(id);
+        } else {
+            self.data.client_names.insert(id.to_string(), name.clone());
+        }
+        let mut shown = name.clone();
+        if let Some(c) = self.clients.get_mut(id) {
+            if shown.is_empty() {
+                // Yeni istemci kendi adını `ToServer::Name` ile bildirir; o gelene kadar bağlanırken bildirdiği ad.
+                shown = c.ext.reported_name.clone();
+            }
+            if !shown.is_empty() {
+                c.hostname = shown.clone();
+            }
+            if let Some(tx) = &c.tx {
+                if lab_common::release::at_least(&c.version, lab_common::protocol::PROTOCOL_V5) {
+                    let _ = tx.send(ToClient::SetName(name.clone()));
+                }
+            }
+        }
+        if let Some(k) = self.data.known.get_mut(id) {
+            if !shown.is_empty() {
+                k.hostname = shown;
+            }
+        }
+        self.save();
+        self.push_peers();
+        self.repaint();
     }
 
     pub fn set_group(&mut self, id: &str, group: &str) {

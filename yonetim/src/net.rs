@@ -94,7 +94,7 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
     };
     let mut writer = stream;
 
-    let (id, hostname, os, version, file_port, client_group, locked) = match read_frame::<_, ToServer>(&mut reader) {
+    let (id, reported_name, os, version, file_port, client_group, locked) = match read_frame::<_, ToServer>(&mut reader) {
         Ok(ToServer::Hello { id, hostname, os, version, file_port, group, locked }) => {
             (id, hostname, os, version, file_port, group, locked)
         }
@@ -107,9 +107,15 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
 
     let (tx, rx) = mpsc::channel::<ToClient>();
     let conn_no;
+    let mut hostname;
     {
         let mut s = lock(&shared);
         conn_no = s.next_conn();
+        // Yöneticinin verdiği ad, bilgisayarın bildirdiğinden önceliklidir.
+        hostname = s.data.client_names.get(&id).cloned().unwrap_or_else(|| reported_name.clone());
+        if hostname != reported_name && lab_common::release::at_least(&version, lab_common::protocol::PROTOCOL_V5) {
+            let _ = tx.send(ToClient::SetName(hostname.clone()));
+        }
         // Yöneticinin atadığı grup, istemcinin kendi bildirdiğinden önceliklidir.
         let group = s.data.client_groups.get(&id).cloned().unwrap_or(client_group.clone());
         if group != client_group {
@@ -134,7 +140,7 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                 online: true,
                 tx: Some(tx),
                 conn_no,
-                ext: ClientExt { update: prev_update, ..Default::default() },
+                ext: ClientExt { update: prev_update, reported_name: reported_name.clone(), ..Default::default() },
             },
         );
         // Ağ kartları bağlantılar arasında korunur (bilgisayar kapalıyken uyandırmak için).
@@ -275,6 +281,25 @@ fn handle_client(shared: SharedRef, stream: TcpStream) {
                     c.ext.update = Some(UpdateState { done, ok, message });
                 }
                 s.repaint();
+            }
+            ToServer::Name(name) => {
+                let name = lab_common::protocol::clean_name(&name);
+                // Panelde ad kayıtlıysa o geçerlidir; istemci yalnızca kendi adına dönüşünü bildirir.
+                if !name.is_empty() && !s.data.client_names.contains_key(&id) {
+                    if let Some(c) = s.clients.get_mut(&id) {
+                        c.hostname = name.clone();
+                        c.ext.reported_name = name.clone();
+                    }
+                    if let Some(k) = s.data.known.get_mut(&id) {
+                        k.hostname = name.clone();
+                    }
+                    s.save();
+                    s.push_peers();
+                    s.repaint();
+                }
+                if let Some(n) = s.data.client_names.get(&id).cloned().or((!name.is_empty()).then_some(name)) {
+                    hostname = n;
+                }
             }
             ToServer::Pong | ToServer::Hello { .. } => {}
         }
