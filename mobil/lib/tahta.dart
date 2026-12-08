@@ -13,7 +13,6 @@ import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'bulut.dart';
 import 'bulut_sifre.dart';
@@ -76,26 +75,6 @@ class _TahtaPageState extends State<TahtaPage> {
     super.dispose();
   }
 
-  Widget _info(IconData icon, String label, String value) {
-    final v = value.isEmpty ? '-' : value;
-    return ListTile(
-      dense: true,
-      leading: Icon(icon),
-      title: Text(label),
-      subtitle: SelectableText(v, style: const TextStyle(fontFamily: 'monospace', fontSize: 15)),
-      trailing: value.isEmpty
-          ? null
-          : IconButton(
-              tooltip: 'Kopyala',
-              icon: const Icon(Icons.copy, size: 18),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: value));
-                toast(context, '$label kopyalandı');
-              },
-            ),
-    );
-  }
-
   Widget _codeCard(MobileKey k) {
     final scheme = Theme.of(context).colorScheme;
     final code = currentCode(k.secret);
@@ -146,20 +125,10 @@ class _TahtaPageState extends State<TahtaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.tahta;
     final cloud = widget.keys.any((k) => k.cloud);
     return Scaffold(
-      appBar: AppBar(title: Text(t.ad)),
+      appBar: AppBar(title: const Text('Kilit kodu')),
       body: ListView(padding: const EdgeInsets.all(12), children: [
-        Card(
-          child: Column(children: [
-            _info(Icons.tv, 'Tahta / bilgisayar adı', t.ad),
-            _info(Icons.meeting_room_outlined, 'Sınıf', t.grup),
-            _info(Icons.lan_outlined, 'IP adresi', t.ip),
-            _info(Icons.memory, 'MAC adresi', t.mac),
-          ]),
-        ),
-        const SizedBox(height: 8),
         if (widget.keys.isEmpty)
           const Card(
             child: Padding(
@@ -314,12 +283,6 @@ class _DosyaGonderPageState extends State<DosyaGonderPage> {
                   : Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)),
             )
           : ListView(padding: const EdgeInsets.all(12), children: [
-              if (widget.tahta != null)
-                ListTile(
-                  leading: const Icon(Icons.tv),
-                  title: Text(widget.tahta!.ad),
-                  subtitle: Text(widget.tahta!.grup.isEmpty ? 'Sınıfı yok' : 'Sınıf: ${widget.tahta!.grup}'),
-                ),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.attach_file),

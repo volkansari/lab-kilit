@@ -16,6 +16,8 @@ pub struct ClientConfig {
     /// Ağda en son bulunan yönetim paneli adresi (`server` boşken önce buna sorulur)
     pub last_server: String,
     pub group: String,
+    /// Yönetim panelinden verilen ad (boş: sistemin bilgisayar adı kullanılır)
+    pub name: String,
     /// Sunucudan alınan son yapılandırma (sunucuya ulaşılamazsa kullanılır)
     pub bundle: Option<ClientBundle>,
     pub shown_notifications: Vec<u64>,

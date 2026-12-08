@@ -412,6 +412,16 @@ impl Agent {
     }
 }
 
+/// Bilgisayarın Lab Kilit'te görünen adı: panelden verilen ad, yoksa sistemin adı.
+fn display_name(name: &str) -> String {
+    let name = lab_common::protocol::clean_name(name);
+    if name.is_empty() {
+        platform::hostname()
+    } else {
+        name
+    }
+}
+
 fn read_lock_ui(me: AgentRef, stdout: ChildStdout) {
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { break };
@@ -742,9 +752,10 @@ pub fn run(server: Option<String>, group: Option<String>) {
         cfg.save();
     }
     let lock_on_start = resume.unwrap_or_else(|| cfg.bundle.as_ref().map(|b| b.settings.lock_on_start).unwrap_or(true));
+    let hostname = display_name(&cfg.name);
     let me: AgentRef = Arc::new(Mutex::new(Agent {
         cfg,
-        hostname: platform::hostname(),
+        hostname,
         locked: false,
         locked_since: Instant::now(),
         unlocked_by: None,
@@ -1247,6 +1258,20 @@ fn handle(me: &AgentRef, msg: ToClient) {
             a.cfg.group = g;
             a.cfg.save();
             a.push_lock_state();
+        }
+        ToClient::SetName(n) => {
+            let n = lab_common::protocol::clean_name(&n);
+            if a.cfg.name != n {
+                a.cfg.name = n;
+                a.cfg.save();
+            }
+            let name = display_name(&a.cfg.name);
+            if a.hostname != name {
+                a.log(format!("Bilgisayarın adı: {name}"));
+                a.hostname = name;
+                a.push_lock_state();
+            }
+            a.send(ToServer::Name(a.hostname.clone()));
         }
         ToClient::Peers(p) => a.peers = p,
         ToClient::Ping => a.send(ToServer::Pong),

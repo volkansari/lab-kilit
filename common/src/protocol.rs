@@ -13,6 +13,19 @@ pub const PROTOCOL_V3: &str = "1.8.0";
 /// Uyandırma aracılığı (`ToClient::Wake`) mesajını anlayan en eski sürüm.
 pub const PROTOCOL_V4: &str = "1.9.0";
 
+/// Panelden ad değiştirme (`ToClient::SetName`) mesajını anlayan en eski sürüm.
+pub const PROTOCOL_V5: &str = "1.11.0";
+
+/// Bilgisayara panelden verilen ad en fazla bu kadar karakter olabilir.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// Panelden verilen bilgisayar adını temizler: baştaki/sondaki boşluklar ve kontrol karakterleri
+/// atılır, [`MAX_NAME_CHARS`] karakterde kesilir. Boş sonuç: sistemin bilgisayar adı kullanılır.
+pub fn clean_name(name: &str) -> String {
+    let s: String = name.chars().filter(|c| !c.is_control()).collect();
+    s.trim().chars().take(MAX_NAME_CHARS).collect::<String>().trim_end().to_string()
+}
+
 /// İstemciden yönetim paneline giden mesajlar.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ToServer {
@@ -61,6 +74,9 @@ pub enum ToServer {
     // --- 1.8.0 ve sonrası (yalnızca paketteki `drive_rev` doluysa gönderilir) ---
     /// Servisin sınıf Drive hesabı için imzalı teklifi (panel şifreli yetkiyle yanıtlar).
     DriveOffer(MobileOffer),
+    // --- 1.11.0 ve sonrası (yalnızca `ToClient::SetName` yanıtı olarak gönderilir) ---
+    /// Bilgisayarın geçerli adı (panelden verilen ad ya da boşsa sistemin adı).
+    Name(String),
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -123,6 +139,10 @@ pub enum ToClient {
     // --- 1.9.0 ve sonrası (yalnızca istemci [`PROTOCOL_V4`]+ ise gönderilir) ---
     /// Bu MAC adreslerine kendi ağından sihirli paket gönder (panel başka ağdayken aracılık).
     Wake { macs: Vec<String> },
+    // --- 1.11.0 ve sonrası (yalnızca istemci [`PROTOCOL_V5`]+ ise gönderilir) ---
+    /// Bilgisayarın Lab Kilit'te görünen adı (boş: sistemin bilgisayar adı). İstemci
+    /// `ToServer::Name` ile geçerli adını bildirir.
+    SetName(String),
 }
 
 /// Sınıfın kendi Google Drive hesabı: öğrenci bilgisayarındaki Lab Kilit servisi bu klasörü
@@ -319,5 +339,18 @@ mod tests {
         // Eski istemcinin Hello mesajı aynen okunur.
         let s = r#"{"Hello":{"id":"a","hostname":"h","os":"o","version":"1.5.1","file_port":7880,"group":"","locked":false}}"#;
         assert!(matches!(serde_json::from_str::<ToServer>(s).unwrap(), ToServer::Hello { .. }));
+    }
+
+    #[test]
+    fn computer_name_is_cleaned() {
+        assert_eq!(clean_name("  Tahta 10-A \n"), "Tahta 10-A");
+        assert_eq!(clean_name("Akıllı\tTahta"), "AkıllıTahta");
+        assert_eq!(clean_name("   "), "");
+        let long = "Ş".repeat(60);
+        assert_eq!(clean_name(&long).chars().count(), MAX_NAME_CHARS);
+        assert_eq!(clean_name(&format!("{} x", "a".repeat(MAX_NAME_CHARS - 1))), "a".repeat(MAX_NAME_CHARS - 1));
+        let m = ToClient::SetName("Tahta 10-A".into());
+        let s = serde_json::to_string(&m).unwrap();
+        assert!(matches!(serde_json::from_str::<ToClient>(&s).unwrap(), ToClient::SetName(n) if n == "Tahta 10-A"));
     }
 }

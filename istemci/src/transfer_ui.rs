@@ -8,7 +8,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use lab_common::net::{connect, read_frame, write_frame};
 use lab_common::transfer::send_file;
-use lab_common::util::{human_size, incoming_dir, open_path};
+use lab_common::util::{drive_dir, human_size, incoming_dir, open_path};
 use lab_common::{CLIENT_FILE_PORT, LOCAL_CTRL_PORT, VERSION};
 
 use crate::ipc::{CtrlReq, CtrlResp};
@@ -72,7 +72,7 @@ pub fn run(files: Vec<PathBuf>) {
 }
 
 impl TransferApp {
-    /// Üst menü: Kilitle ve Hakkında.
+    /// Üst menü: Kilitle, Dosyalarım ve Hakkında.
     fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -87,6 +87,31 @@ impl TransferApp {
                     self.confirm_lock = true;
                     self.lock_error = None;
                 }
+                ui.menu_button("📂 Dosyalarım", |ui| {
+                    if ui
+                        .button("📥 Gelen dosyalar")
+                        .on_hover_text("Öğretmenin ve arkadaşlarınızın bu bilgisayara gönderdiği dosyalar")
+                        .clicked()
+                    {
+                        open_path(&incoming_dir());
+                        ui.close_menu();
+                    }
+                    if ui
+                        .button("☁ Sınıf klasörleri (Drive)")
+                        .on_hover_text("Öğretmenin Google Drive'dan ya da telefondan sınıfa gönderdiği dosyalar")
+                        .clicked()
+                    {
+                        open_path(&drive_dir());
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("🗂 Tüm Lab Kilit dosyaları").clicked() {
+                        if let Some(dir) = incoming_dir().parent() {
+                            open_path(dir);
+                        }
+                        ui.close_menu();
+                    }
+                });
                 if ui.button("❓ Hakkında").clicked() {
                     self.about = true;
                 }

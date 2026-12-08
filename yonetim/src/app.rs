@@ -35,6 +35,7 @@ enum Action {
     Unlock(Vec<String>),
     Message(Vec<String>),
     Group(Vec<String>),
+    Rename(String),
     SendFile(Vec<String>),
     Power(PowerAction, Vec<String>),
     Uninstall(Vec<String>),
@@ -45,6 +46,13 @@ enum Action {
 
 struct GroupDlg {
     ids: Vec<String>,
+    name: String,
+}
+
+struct RenameDlg {
+    id: String,
+    /// Bilgisayarın kendi adı (bağlanırken bildirdiği)
+    own: String,
     name: String,
 }
 
@@ -74,6 +82,7 @@ pub struct App {
     transfer: win_transfer::TransferWin,
     about: bool,
     group_dlg: Option<GroupDlg>,
+    rename_dlg: Option<RenameDlg>,
     msg_dlg: Option<MsgDlg>,
     confirm: Option<(PowerAction, Vec<String>)>,
     /// Lab Kilit'i kaldırma onayı bekleyen bilgisayarlar
@@ -112,6 +121,7 @@ impl App {
             transfer: Default::default(),
             about: false,
             group_dlg: None,
+            rename_dlg: None,
             msg_dlg: None,
             confirm: None,
             uninstall_confirm: None,
@@ -410,6 +420,10 @@ impl App {
                                     actions.push(Action::Group(targets.clone()));
                                     ui.close_menu();
                                 }
+                                if targets.len() == 1 && ui.button("✏ Adını Değiştir…").clicked() {
+                                    actions.push(Action::Rename(c.id.clone()));
+                                    ui.close_menu();
+                                }
                                 ui.separator();
                                 if ui.button("⏰ Uyandır (Wake on LAN)").clicked() {
                                     actions.push(Action::Wake(targets.clone()));
@@ -461,6 +475,18 @@ impl App {
                 let name = ids.first().and_then(|id| lock(&self.sh).clients.get(id).map(|c| c.group.clone())).unwrap_or_default();
                 self.group_dlg = Some(GroupDlg { ids, name });
             }
+            Action::Rename(id) => {
+                let s = lock(&self.sh);
+                let (shown, own) = s
+                    .clients
+                    .get(&id)
+                    .map(|c| (c.hostname.clone(), c.ext.reported_name.clone()))
+                    .or_else(|| s.data.known.get(&id).map(|k| (k.hostname.clone(), String::new())))
+                    .unwrap_or_default();
+                let name = s.data.client_names.get(&id).cloned().unwrap_or(shown);
+                drop(s);
+                self.rename_dlg = Some(RenameDlg { id, own, name });
+            }
             Action::SendFile(ids) => {
                 self.selected = ids.into_iter().collect();
                 self.transfer.target = Target::Selected;
@@ -478,6 +504,7 @@ impl App {
                 s.clients.remove(&id);
                 s.data.known.remove(&id);
                 s.data.client_groups.remove(&id);
+                s.data.client_names.remove(&id);
                 s.data.service_keys.remove(&id);
                 s.key_conflicts.remove(&id);
                 s.screens.remove(&id);
@@ -549,6 +576,48 @@ impl App {
             if !open || close {
                 self.group_dlg = None;
             }
+        }
+
+        // Ad değiştir
+        let mut close = false;
+        let mut toast = None;
+        if let Some(d) = &mut self.rename_dlg {
+            let mut open = true;
+            dialog(ctx, "Adını Değiştir", &mut open, [420.0, 210.0]).show(ctx, |ui| {
+                ui.label("Bilgisayarın Lab Kilit'te görünen adı:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut d.name)
+                        .hint_text("ör: Tahta 10-A")
+                        .char_limit(lab_common::protocol::MAX_NAME_CHARS)
+                        .desired_width(f32::INFINITY),
+                );
+                if !d.own.is_empty() {
+                    ui.weak(format!("Boş bırakılırsa bilgisayarın kendi adı kullanılır ({}).", d.own));
+                } else {
+                    ui.weak("Boş bırakılırsa bilgisayarın kendi adı kullanılır.");
+                }
+                ui.weak(
+                    "Ad panelde, kilit ekranında, tahta QR kodunda ve mobil uygulamada görünür (öğrenci bilgisayarı 1.11 \
+                     veya sonrası olmalı; eski sürümlerde yalnızca panelde değişir). Windows / Linux sistem adı değişmez.",
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Kaydet").clicked() {
+                        let name = lab_common::protocol::clean_name(&d.name);
+                        lock(&self.sh).set_name(&d.id, &name);
+                        toast = Some(if name.is_empty() { "✏ Bilgisayarın kendi adı kullanılacak".to_string() } else { format!("✏ Yeni ad: {name}") });
+                        close = true;
+                    }
+                    if ui.button("Vazgeç").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if !open || close {
+                self.rename_dlg = None;
+            }
+        }
+        if let Some(t) = toast {
+            self.toast(t);
         }
 
         // Güç onayı
