@@ -2,6 +2,8 @@
 //! kapalıyken de doğrudan uygular ve bu bilgisayarın durumunu telefonlara bildirir.
 //!
 //! - `olay` düğümü canlı dinlenir (SSE). Kayıtları Lab Kilit servisi mobil anahtarlarla doğrular.
+//! - Panelin imzaladığı geçerli anahtar listesi (`olay/gecerli`) servise iletilir: panelde silinen
+//!   anahtarın komutları ve kodları, bilgisayar panele bağlı olmasa da hemen reddedilir.
 //! - Anlık komutlar (kilitle, kilidi aç, mesaj, zil, güç, uyandır) son birkaç dakikadansa uygulanır.
 //! - Yöneticinin kalıcı değişiklikleri (duyuru, medya, ayarlar…) paketin üzerine işlenir; panel
 //!   açılıp bunları kendi verisine aldığında (`bulut.son`) yeni paketle zaten gelirler.
@@ -14,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lab_common::bulut::{
-    aad, apply_event, decode_key, download_upload, id_time_ms, BilgisayarDurumu, Islem, IslemKaydi, Istek, Kayit, Komut, Rtdb,
+    aad, apply_event, decode_key, download_upload, id_time_ms, BilgisayarDurumu, ImzaliListe, Islem, IslemKaydi, Istek, Kayit, Komut, Rtdb,
     COMMAND_WINDOW_SECS,
 };
 use lab_common::models::{BundleCloud, MediaItem};
@@ -41,6 +43,7 @@ fn cloud(me: &AgentRef) -> Option<BundleCloud> {
 
 fn listen_loop(me: AgentRef) {
     let mut seen: HashSet<String> = HashSet::new();
+    let mut keylist: Option<Value> = None;
     let mut last_sid = String::new();
     loop {
         let Some(c) = cloud(&me) else {
@@ -51,6 +54,7 @@ fn listen_loop(me: AgentRef) {
         if sid != last_sid {
             // Başka okul / köprü yeniden açıldı: eski kayıtlar geçersiz.
             seen.clear();
+            keylist = None;
             lock(&me).cloud_ops.clear();
             last_sid = sid.clone();
         }
@@ -61,6 +65,7 @@ fn listen_loop(me: AgentRef) {
             if cloud(&me).is_none_or(|c| c.sid != sid) {
                 return false;
             }
+            forward_keylist(&sid, &tree, &mut keylist);
             process(&me, &sid, &tree, &mut seen);
             true
         });
@@ -68,6 +73,28 @@ fn listen_loop(me: AgentRef) {
             eprintln!("[lab-istemci] Mobil bulut bağlantısı: {e}");
             thread::sleep(Duration::from_secs(20));
         }
+    }
+}
+
+/// Panelin imzalı geçerli anahtar listesi değiştiyse servise iletir (servis imzayı doğrular).
+/// Komutlardan önce çalışır: silinen anahtarın aynı anda gelen komutu da reddedilir.
+fn forward_keylist(sid: &str, tree: &Value, last: &mut Option<Value>) {
+    let Some(v) = tree.get("gecerli") else { return };
+    if last.as_ref() == Some(v) {
+        return;
+    }
+    let Ok(list) = serde_json::from_value::<ImzaliListe>(v.clone()) else {
+        *last = Some(v.clone());
+        return;
+    };
+    match servis::call(&SvcReq::CloudKeys { sid: sid.into(), list }) {
+        Ok(SvcResp::Ok) => *last = Some(v.clone()),
+        Ok(SvcResp::Error(e)) => {
+            eprintln!("[lab-istemci] Buluttaki anahtar listesi reddedildi: {e}");
+            *last = Some(v.clone());
+        }
+        // Servise ulaşılamadı: sonraki olayda yeniden denenir.
+        _ => {}
     }
 }
 

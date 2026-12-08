@@ -22,6 +22,13 @@ class BulutHatasi implements Exception {
   String toString() => message;
 }
 
+/// Anahtar yönetim panelinde silinmiş (ya da telefondan eklenip henüz etkinleşmemiş).
+class AnahtarGecersiz extends BulutHatasi {
+  AnahtarGecersiz()
+      : super('Bu anahtar yönetim panelinde silinmiş ya da henüz etkinleşmemiş. Sınıflara erişemez ve komut '
+            'gönderemezsiniz. (Telefondan yeni eklenen anahtarlar yönetim paneli bir kez açılınca etkinleşir.)');
+}
+
 /// Bir okulun düğümüne REST erişimi (`okullar/{sid}`).
 class Rtdb {
   Rtdb(this.sid);
@@ -103,21 +110,24 @@ class Okul {
   static Future<Okul> connect({required String sid, required int no, required String secret}) async {
     final db = Rtdb(sid);
     final own = keyFromSecret(secret);
-    final raw = await db.get('anahtarlar/$no');
-    final rec = Kayit.fromJson(raw);
-    if (rec == null) {
-      throw BulutHatasi('Bu anahtar henüz buluta yazılmamış. Yönetim panelinde Ayarlar → Mobil bölümünde '
-          'mobil köprünün açık olduğundan emin olun; telefondan eklenen anahtarlar panel bir kez açılınca etkinleşir.');
-    }
-    final Map j;
-    try {
-      j = await rec.open(own, aad('anahtar', sid, '$no')) as Map;
-    } catch (_) {
-      throw BulutHatasi('Anahtar kaydı açılamadı: bu anahtar panelde silinmiş ya da değiştirilmiş olabilir.');
-    }
+    final j = await _keyRecord(db, '$no', own);
     final a = j['a'] as String?;
     return Okul._(db, '$no', own, decodeKey(j['t'] as String), a == null ? null : decodeKey(a), j['y'] == true, j['ad']?.toString() ?? '');
   }
+
+  /// Anahtarın kaydı (`anahtarlar/{no}`). Panel anahtarı silince kayıt da silinir: `AnahtarGecersiz`.
+  static Future<Map> _keyRecord(Rtdb db, String no, List<int> own) async {
+    final rec = Kayit.fromJson(await db.get('anahtarlar/$no'));
+    if (rec == null) throw AnahtarGecersiz();
+    try {
+      return await rec.open(own, aad('anahtar', db.sid, no)) as Map;
+    } catch (_) {
+      throw AnahtarGecersiz();
+    }
+  }
+
+  /// Anahtar hâlâ geçerli mi (her komut ve değişiklikten önce)? Değilse `AnahtarGecersiz`.
+  Future<void> ensureValid() => _keyRecord(db, no, own);
 
   /// Bilgisayarların durumları (okunamayan kayıtlar atlanır).
   Future<List<Bilgisayar>> computers() async {
@@ -145,6 +155,7 @@ class Okul {
 
   /// Anlık komut (kilitle, kilidi aç, mesaj, zil, güç, uyandır). Açık bilgisayarlar birkaç saniyede uygular.
   Future<void> command(Map<String, dynamic> komut) async {
+    await ensureValid();
     final id = newRecordId();
     final rec = await Kayit.seal(no, own, aad('komut', sid, id), {'t': unixNow(), 'komut': komut});
     await db.put('olay/komutlar/$id', rec.toJson());
@@ -166,6 +177,7 @@ class Okul {
 
   /// Kalıcı değişiklik (yalnızca yönetici). Kimliği döner.
   Future<String> change(Map<String, dynamic> islem) async {
+    await ensureValid();
     final id = newRecordId();
     final rec = await Kayit.seal(no, own, aad('islem', sid, id), {'t': unixNow(), 'islem': islem});
     await db.put('olay/islemler/$id', rec.toJson());
@@ -175,6 +187,7 @@ class Okul {
 
   /// Dosyayı ortak anahtarla şifreli parçalar hâlinde yükler; yükleme kimliğini döner.
   Future<String> upload(List<int> data, void Function(double) progress) async {
+    await ensureValid();
     final upload = newRecordId();
     final parts = (data.length + partSize - 1) ~/ partSize;
     for (var i = 0; i < parts; i++) {

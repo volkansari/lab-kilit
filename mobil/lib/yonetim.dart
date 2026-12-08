@@ -49,12 +49,22 @@ Future<bool> confirm(BuildContext context, String title, String body, {String ok
   return r == true;
 }
 
+/// Anahtar silinmişse okul ekranlarından çıkılır ve nedeni gösterilir.
+void leaveRevoked(BuildContext context, AnahtarGecersiz e) {
+  final messenger = ScaffoldMessenger.of(context);
+  Navigator.of(context).popUntil((r) => r.isFirst);
+  messenger.showSnackBar(SnackBar(content: Text(e.message), duration: const Duration(seconds: 8)));
+}
+
 /// İşlemi çalıştırır; hatayı gösterir. Başarılıysa true.
 Future<bool> run(BuildContext context, Future<void> Function() f, {String? done}) async {
   try {
     await f();
     if (context.mounted && done != null) toast(context, done);
     return true;
+  } on AnahtarGecersiz catch (e) {
+    if (context.mounted) leaveRevoked(context, e);
+    return false;
   } catch (e) {
     if (context.mounted) toast(context, 'Hata: $e');
     return false;
@@ -80,11 +90,34 @@ class _OkulPageState extends State<OkulPage> {
   /// Panelin durumu + bu telefonun bekleyen değişiklikleri (yönetici)
   Map<String, dynamic>? _state;
   bool _statePending = false;
+  Timer? _check;
 
   @override
   void initState() {
     super.initState();
     _connect();
+    // Anahtar panelde silinirse açık ekran da kapanır; ortak anahtar yenilendiyse yeniden bağlanır.
+    _check = Timer.periodic(const Duration(seconds: 30), (_) => _recheck());
+  }
+
+  @override
+  void dispose() {
+    _check?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _recheck() async {
+    final k = widget.anahtar;
+    if (_okul == null) return;
+    try {
+      final okul = await Okul.connect(sid: k.okul, no: k.no, secret: k.secret);
+      if (mounted) setState(() => _okul = okul);
+    } on AnahtarGecersiz catch (e) {
+      _check?.cancel();
+      if (mounted) leaveRevoked(context, e);
+    } catch (_) {
+      // İnternet kesintisi: sonra yeniden denenir.
+    }
   }
 
   Future<void> _connect() async {
@@ -726,7 +759,7 @@ class MedyaView extends StatelessWidget {
   final AdminCtx ctx;
 
   Future<void> _add(BuildContext context) async {
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: [..._imageExt, ..._videoExt],
       withData: true,
@@ -1199,21 +1232,22 @@ class AnahtarlarView extends StatelessWidget {
   final int own;
 
   Future<void> _add(BuildContext context) async {
-    final r = await showDialog<(String, bool)>(context: context, builder: (_) => const YeniAnahtarDialog());
-    if (r == null || !context.mounted) return;
+    final name = await showDialog<String>(context: context, builder: (_) => const YeniAnahtarDialog());
+    if (name == null || !context.mounted) return;
     final no = newItemId();
     final secret = newSecret();
+    // Telefondan yalnızca öğretmen anahtarı eklenir; yönetici anahtarları yönetim panelinden.
     final ok = await ctx.change(
       context,
-      {'tur': 'anahtar_ekle', 'no': no, 'ogretmen': r.$1, 'anahtar': secret, 'yonetici': r.$2},
-      done: 'Anahtar oluşturuldu',
+      {'tur': 'anahtar_ekle', 'no': no, 'ogretmen': name, 'anahtar': secret, 'yonetici': false},
+      done: 'Öğretmen anahtarı oluşturuldu',
     );
     if (!ok || !context.mounted) return;
-    final link = keyUri(r.$1, secret, okul: ctx.okul.sid, no: no, yonetici: r.$2);
+    final link = keyUri(name, secret, okul: ctx.okul.sid, no: no);
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(r.$1),
+        title: Text(name),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(width: 240, height: 240, child: QrImageView(data: link, backgroundColor: Colors.white)),
@@ -1249,11 +1283,18 @@ class AnahtarlarView extends StatelessWidget {
         heroTag: 'anahtar',
         onPressed: ctx.state == null ? null : () => _add(context),
         icon: const Icon(Icons.add),
-        label: const Text('Mobil anahtar'),
+        label: const Text('Öğretmen anahtarı'),
       ),
       body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         if (ctx.state == null) const NoStateCard(),
         PendingNote(ctx: ctx),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(
+            'Telefondan öğretmen anahtarı eklenip silinebilir. Yönetici anahtarları yalnızca yönetim panelinden eklenir ve silinir.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
         for (final k in items)
           ListTile(
             leading: Icon(k['yonetici'] == true ? Icons.admin_panel_settings_outlined : (k['mobil'] == true ? Icons.phone_android : Icons.usb)),
@@ -1263,7 +1304,8 @@ class AnahtarlarView extends StatelessWidget {
               if ('${k['olusturma']}'.isNotEmpty) '${k['olusturma']}',
               if (k['bekliyor'] == true) 'panel açılınca etkinleşir',
             ].join(' · ')),
-            trailing: k['no'] == own
+            // Kendi anahtarı ve yönetici anahtarları telefondan silinmez.
+            trailing: k['no'] == own || k['yonetici'] == true
                 ? null
                 : IconButton(
                     icon: const Icon(Icons.delete_outline),
@@ -1290,28 +1332,17 @@ class YeniAnahtarDialog extends StatefulWidget {
 
 class _YeniAnahtarDialogState extends State<YeniAnahtarDialog> {
   final _name = TextEditingController();
-  bool _admin = false;
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Yeni mobil anahtar'),
+      title: const Text('Yeni öğretmen anahtarı'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: _name, decoration: const InputDecoration(labelText: 'Öğretmen adı'), autofocus: true),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Öğretmen'), icon: Icon(Icons.person_outline)),
-            ButtonSegment(value: true, label: Text('Yönetici'), icon: Icon(Icons.admin_panel_settings_outlined)),
-          ],
-          selected: {_admin},
-          onSelectionChanged: (s) => setState(() => _admin = s.first),
-        ),
         const SizedBox(height: 8),
         Text(
-          _admin
-              ? 'Yönetici: sınıfları yönetir; duyuru, bildirim, medya, ayar ve anahtar değişikliği yapabilir.'
-              : 'Öğretmen: kilit açma kodu üretir ve sınıfları internetten kilitler / açar.',
+          'Öğretmen anahtarı kilit açma kodu üretir ve sınıfları internetten kilitler / açar. '
+          'Yönetici anahtarı yalnızca yönetim panelinden oluşturulur.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ]),
@@ -1320,7 +1351,7 @@ class _YeniAnahtarDialogState extends State<YeniAnahtarDialog> {
         FilledButton(
           onPressed: () {
             if (_name.text.trim().isEmpty) return;
-            Navigator.pop(context, (_name.text.trim(), _admin));
+            Navigator.pop(context, _name.text.trim());
           },
           child: const Text('Oluştur'),
         ),

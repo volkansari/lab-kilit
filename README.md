@@ -323,12 +323,14 @@ Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden kom
 | Mesaj, zil, kapat / yeniden başlat / oturumu kapat, kapalıları uyandırma | | ✔ |
 | Duyuru, bildirim, kilit ekranı resim / videosu (gruba göre, en fazla 25 MB) | | ✔ |
 | Okul bilgileri, ders saatleri, genel ayarlar, gruplar | | ✔ |
-| Mobil anahtar ekleme / silme | | ✔ (panel açılınca etkinleşir) |
+| Öğretmen anahtarı ekleme / silme | | ✔ (panel açılınca etkinleşir) |
+| Yönetici anahtarı ekleme / silme | | yalnızca yönetim panelinden |
 
 - Komutlar açık ve internete bağlı bilgisayarlara birkaç saniyede ulaşır; 3 dakikadan eski komutlar uygulanmaz (kapalı bir bilgisayar sonradan açılınca eski "kilidi aç" komutunu uygulamaz).
 - Kalıcı değişiklikler (duyuru, medya, ayarlar…) bilgisayarlara hemen uygulanır. Yönetim paneli açılınca bunları kendi verisine alır ve sonraki paketlerle tüm bilgisayarlara gönderir; değişiklikler 30 gün saklanır.
 - Uzak masaüstü, dosya gönderme, Google Drive, güncelleme, uzaktan kaldırma gibi işlemler yalnızca yönetim panelinden yapılır.
-- Telefondan eklenen ya da silinen anahtarlar yönetim paneli açılınca geçerli olur, çünkü anahtarları öğrenci bilgisayarlarındaki Lab Kilit servisine panel dağıtır.
+- Telefondan eklenen ya da silinen öğretmen anahtarları yönetim paneli açılınca geçerli olur, çünkü anahtarları öğrenci bilgisayarlarındaki Lab Kilit servisine panel dağıtır. Yönetici anahtarları telefondan eklenemez ve silinemez.
+- **Panelde silinen anahtar hemen geçersiz olur:** telefon okula bağlanamaz (açık ekranı da en geç 30 saniyede kapanır) ve gönderdiği komutlar reddedilir. Panel, geçerli anahtarların listesini kendi imzasıyla buluta yazar; öğrenci bilgisayarları panele bağlı olmasalar da bu listeyi alır ve silinen anahtarın komutlarını ve 5 haneli kodlarını kabul etmez. Yöneticilikten çıkarılan anahtarın yönetici komutları da aynı şekilde reddedilir.
 - Altyapı: Firebase Realtime Database (`labkilit-bulut` projesi, kurallar `bulut/` klasöründe). Ücretsiz planda aynı anda yaklaşık **100 bağlantı** sınırı vardır: her açık öğrenci bilgisayarı bir bağlantı kullanır. Daha büyük okullar için Firebase projesinin ücretli plana (Blaze) geçirilmesi gerekir.
 
 **Güvenlik:** Firebase yalnızca bir posta kutusudur; her kayıt şifreli ve imzalıdır (ChaCha20-Poly1305).

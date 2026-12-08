@@ -49,6 +49,8 @@ pub enum SvcReq {
     /// Telefonun bulut kaydını (komut / işlem) servisteki mobil anahtarla doğrulayıp açar.
     /// Mobil anahtarların gizli değerleri yalnızca serviste olduğundan öğrenci komut uyduramaz.
     CloudOpen { sid: String, kind: String, id: String, rec: lab_common::bulut::Kayit },
+    /// Panelin buluta yazdığı imzalı geçerli anahtar listesi (silinen anahtarlar hemen reddedilsin).
+    CloudKeys { sid: String, list: lab_common::bulut::ImzaliListe },
 }
 
 /// Servis -> ajan
@@ -130,6 +132,21 @@ struct Store {
     keys: Vec<MobileSecret>,
     /// USB anahtarlarının SHA-256 özetleri
     usb: Vec<String>,
+    /// Panelin buluttaki imzalı geçerli anahtar listesinin zamanı (daha eskisi kabul edilmez)
+    cloud_t: i64,
+    /// O listedeki anahtarlar `(no, yönetici mi)`: listede olmayan mobil anahtarın kodu ve komutu
+    /// reddedilir. Panel yeni anahtar paketi gönderince kalkar (paket zaten günceldir).
+    cloud_keys: Option<Vec<(u64, bool)>>,
+}
+
+impl Store {
+    /// Mobil anahtar geçerli mi; geçerliyse yönetici mi?
+    fn allowed(&self, k: &MobileSecret) -> Option<bool> {
+        match &self.cloud_keys {
+            None => Some(k.admin),
+            Some(list) => list.iter().find(|(no, _)| *no == k.id).map(|(_, a)| *a && k.admin),
+        }
+    }
 }
 
 /// Kurulum paketinden aktarılan anahtarların sürümü: ilk bağlantıda panel güncellerini gönderir.
@@ -276,7 +293,9 @@ pub fn import_package(args: &[String]) {
         save_panel_pub(&dir, &pkg.panel_pub)?;
         let mut msg = "Yönetim paneli anahtarı kaydedildi.".to_string();
         if !pkg.mobile.is_empty() || !pkg.usb.is_empty() {
-            let store = Store { rev: PACKAGE_REV.into(), keys: pkg.mobile, usb: pkg.usb };
+            // Buluttaki imzalı anahtar listesi korunur: eski bir paketteki silinmiş anahtar geri gelmesin.
+            let old = load_store(&dir);
+            let store = Store { rev: PACKAGE_REV.into(), keys: pkg.mobile, usb: pkg.usb, cloud_t: old.cloud_t, cloud_keys: old.cloud_keys };
             let data = serde_json::to_vec(&store).map_err(|e| e.to_string())?;
             write_private(&dir.join("mobil.json"), &data).map_err(|e| format!("Anahtarlar kaydedilemedi: {e}"))?;
             msg = format!(
@@ -329,7 +348,12 @@ impl State {
             return SvcResp::Verified { teacher: None, message: "Çok fazla hatalı kod. Bir dakika sonra tekrar deneyin.".into() };
         }
         let now = totp::unix_now();
-        let found = self.store.keys.iter().find_map(|k| totp::verify(&k.secret, code, now).map(|step| (k.id, step, k.teacher.clone())));
+        let found = self
+            .store
+            .keys
+            .iter()
+            .filter(|k| self.store.allowed(k).is_some())
+            .find_map(|k| totp::verify(&k.secret, code, now).map(|step| (k.id, step, k.teacher.clone())));
         match found {
             Some((id, step, teacher)) if self.used.insert((id, step)) => SvcResp::Verified { teacher: Some(teacher), message: String::new() },
             Some(_) => SvcResp::Verified { teacher: None, message: "Bu kod bu bilgisayarda zaten kullanıldı. Yeni kodu bekleyin.".into() },
@@ -337,6 +361,24 @@ impl State {
                 self.fails.push(Instant::now());
                 SvcResp::Verified { teacher: None, message: "Hatalı veya süresi geçmiş kod!".into() }
             }
+        }
+    }
+
+    fn cloud_keys(&mut self, sid: &str, list: &lab_common::bulut::ImzaliListe) -> SvcResp {
+        let Some(pin) = self.panel_pub.as_deref() else {
+            return SvcResp::Error("Yönetim paneli anahtarı yok; anahtar listesi doğrulanamaz".into());
+        };
+        match list.verify(pin, sid) {
+            Ok(g) if g.t > self.store.cloud_t => {
+                eprintln!("[lab-kilit-servis] Buluttan geçerli anahtar listesi alındı ({} anahtar)", g.anahtarlar.len());
+                self.store.cloud_t = g.t;
+                self.store.cloud_keys = Some(g.anahtarlar);
+                self.save_store();
+                SvcResp::Ok
+            }
+            // Eski (ya da aynı) liste: yok sayılır.
+            Ok(_) => SvcResp::Ok,
+            Err(e) => SvcResp::Error(e),
         }
     }
 
@@ -349,8 +391,11 @@ impl State {
         let Some(k) = self.store.keys.iter().find(|k| k.id == no) else {
             return SvcResp::Error(format!("Bilinmeyen mobil anahtar (#{no})"));
         };
+        let Some(admin) = self.store.allowed(k) else {
+            return SvcResp::Error(format!("{} anahtarı yönetim panelinde silinmiş (#{no})", k.teacher));
+        };
         match rec.open_bytes(&key_from_secret(&k.secret), &aad(kind, sid, id)) {
-            Ok(plain) => SvcResp::CloudOpened { key: no, teacher: k.teacher.clone(), admin: k.admin, plain },
+            Ok(plain) => SvcResp::CloudOpened { key: no, teacher: k.teacher.clone(), admin, plain },
             Err(e) => SvcResp::Error(format!("Kayıt doğrulanamadı: {e}")),
         }
     }
@@ -459,7 +504,8 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                                     Err(e) => eprintln!("[lab-kilit-servis] {e}"),
                                 }
                             }
-                            s.store = Store { rev: sealed.rev, keys, usb: sealed.usb };
+                            let cloud_t = s.store.cloud_t;
+                            s.store = Store { rev: sealed.rev, keys, usb: sealed.usb, cloud_t, cloud_keys: None };
                             s.used.clear();
                             s.save_store();
                             SvcResp::Ok
@@ -487,6 +533,7 @@ fn handle(state: StateRef, mut stream: TcpStream) {
             }
         }
         SvcReq::CloudOpen { sid, kind, id, rec } => lock(&state).cloud_open(&sid, &kind, &id, &rec),
+        SvcReq::CloudKeys { sid, list } => lock(&state).cloud_keys(&sid, &list),
         SvcReq::DriveOffer => {
             let mut s = lock(&state);
             match sign::make_offer(&s.id) {
@@ -999,6 +1046,7 @@ mod tests {
                 rev: "r".into(),
                 keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone(), admin: false }],
                 usb: Vec::new(),
+                ..Default::default()
             },
             panel_pub: None,
             fails: Vec::new(),
@@ -1020,7 +1068,34 @@ mod tests {
         assert!(matches!(s.cloud_open("okul", "komut", "17", &rec), SvcResp::CloudOpened { key: 1, admin: false, ref plain, .. } if plain == b"1"));
         assert!(matches!(s.cloud_open("okul", "komut", "18", &rec), SvcResp::Error(_)));
         assert!(matches!(s.cloud_open("okul", "islem", "17", &rec), SvcResp::Error(_)));
-        let other = Kayit { k: "2".into(), ..rec };
+        let other = Kayit { k: "2".into(), ..rec.clone() };
         assert!(matches!(s.cloud_open("okul", "komut", "17", &other), SvcResp::Error(_)));
+
+        // Panelde silinen anahtar: imzalı listeyle kodu da komutu da reddedilir.
+        use lab_common::bulut::{GecerliAnahtarlar, ImzaliListe};
+        let dir = std::env::temp_dir().join(format!("labkilit-servis-bulut-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        s.dir = dir.clone();
+        let panel = Identity::from_pkcs8(&Identity::generate_pkcs8().unwrap()).unwrap();
+        let list = |t, keys| ImzaliListe::sign(&panel, "okul", &GecerliAnahtarlar { t, anahtarlar: keys });
+        // Panel anahtarı sabitlenmemişse liste kabul edilmez.
+        assert!(matches!(s.cloud_keys("okul", &list(10, vec![])), SvcResp::Error(_)));
+        s.panel_pub = Some(panel.public());
+        assert!(matches!(s.cloud_keys("okul", &list(10, vec![])), SvcResp::Ok));
+        assert!(matches!(s.cloud_open("okul", "komut", "17", &rec), SvcResp::Error(e) if e.contains("silinmiş")));
+        s.fails.clear();
+        s.used.clear();
+        let code = totp::code_at(&secret, totp::step_of(totp::unix_now()));
+        assert!(matches!(s.verify(&code), SvcResp::Verified { teacher: None, .. }));
+        // Eski liste (silinmeden önceki) geri getiremez; başka okulun listesi reddedilir.
+        assert!(matches!(s.cloud_keys("okul", &list(5, vec![(1, true)])), SvcResp::Ok));
+        assert!(matches!(s.cloud_keys("baska", &list(20, vec![(1, true)])), SvcResp::Error(_)));
+        assert!(matches!(s.cloud_open("okul", "komut", "17", &rec), SvcResp::Error(_)));
+        // Yeni listede yeniden varsa kabul edilir; yöneticilik listeden ve anahtardan birlikte gelir.
+        assert!(matches!(s.cloud_keys("okul", &list(11, vec![(1, true)])), SvcResp::Ok));
+        assert!(matches!(s.cloud_open("okul", "komut", "17", &rec), SvcResp::CloudOpened { admin: false, .. }));
+        // Kayıtlı liste diskten de okunur.
+        assert_eq!(load_store(&dir).cloud_keys, Some(vec![(1, true)]));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

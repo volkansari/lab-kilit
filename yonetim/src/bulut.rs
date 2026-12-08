@@ -127,7 +127,7 @@ struct Publisher {
 
 impl Publisher {
     fn step(&mut self, sh: &SharedRef) -> Duration {
-        let (cfg, keys, admin_state) = {
+        let (cfg, keys, admin_state, panel_id) = {
             let mut s = lock(sh);
             if !s.data.bulut.enabled {
                 drop(s);
@@ -147,7 +147,7 @@ impl Publisher {
                     _ => None,
                 })
                 .collect();
-            (s.data.bulut.clone(), keys, admin_state(&s))
+            (s.data.bulut.clone(), keys, admin_state(&s), s.panel_id.clone())
         };
         if self.sid != cfg.school_id {
             self.sid = cfg.school_id.clone();
@@ -155,7 +155,7 @@ impl Publisher {
             self.written = None;
         }
         let db = Rtdb::new(&cfg.school_id);
-        match self.publish(&db, &cfg, &keys, &admin_state) {
+        match self.publish(&db, &cfg, &keys, &admin_state, &panel_id) {
             Ok(()) => {
                 set_status(|st| {
                     st.last_ok = Some(Local::now());
@@ -200,7 +200,14 @@ impl Publisher {
         }
     }
 
-    fn publish(&mut self, db: &Rtdb, cfg: &BulutConfig, keys: &BTreeMap<u64, (String, String, bool)>, admin: &Value) -> Result<(), String> {
+    fn publish(
+        &mut self,
+        db: &Rtdb,
+        cfg: &BulutConfig,
+        keys: &BTreeMap<u64, (String, String, bool)>,
+        admin: &Value,
+        panel_id: &lab_common::sign::Identity,
+    ) -> Result<(), String> {
         let sid = &cfg.school_id;
         let akey = decode_key(&cfg.admin_key).ok_or("yönetici anahtarı bozuk")?;
 
@@ -208,6 +215,10 @@ impl Publisher {
         let current: BTreeMap<u64, bool> = keys.iter().map(|(id, (_, _, a))| (*id, *a)).collect();
         let mark = (current.clone(), cfg.teacher_key.clone(), cfg.admin_key.clone());
         if self.keys_written.as_ref() != Some(&mark) {
+            // Önce imzalı geçerli anahtar listesi: silinen / yöneticilikten çıkarılan anahtarın komutlarını
+            // ve kodlarını panele bağlı olmayan bilgisayarlar da hemen reddeder.
+            let list = GecerliAnahtarlar { t: Local::now().timestamp(), anahtarlar: current.iter().map(|(k, a)| (*k, *a)).collect() };
+            db.put("olay/gecerli", &ImzaliListe::sign(panel_id, sid, &list))?;
             for (id, (teacher, secret, is_admin)) in keys {
                 let rec = AnahtarKaydi {
                     t: cfg.teacher_key.clone(),
@@ -493,6 +504,10 @@ fn apply_islem(sh: &SharedRef, db: &Rtdb, sid: &str, sender: u64, islem: Islem) 
             "medya sırası değişti".into()
         }
         Islem::AnahtarEkle { no, ogretmen, anahtar, yonetici } => {
+            // Telefondan yalnızca öğretmen anahtarı eklenebilir; yönetici anahtarını panel oluşturur.
+            if yonetici {
+                return Err("yönetici anahtarı telefondan eklenemez (yalnızca yönetim panelinden)".into());
+            }
             let secret = totp::normalize_secret(&anahtar);
             if secret.len() != 16 || s.data.keys.iter().any(|k| k.id == no) {
                 return Err("anahtar geçersiz ya da zaten var".into());
@@ -502,13 +517,17 @@ fn apply_islem(sh: &SharedRef, db: &Rtdb, sid: &str, sender: u64, islem: Islem) 
                 teacher: ogretmen.trim().into(),
                 kind: KeyKind::Mobile { secret: totp::format_secret(&secret) },
                 created: Local::now().naive_local(),
-                admin: yonetici,
+                admin: false,
             });
-            format!("mobil anahtar eklendi: {}{}", ogretmen.trim(), if yonetici { " (yönetici)" } else { "" })
+            format!("öğretmen anahtarı eklendi: {}", ogretmen.trim())
         }
         Islem::AnahtarSil { no } => {
             if no == sender {
                 return Err("kendi anahtarını silemez".into());
+            }
+            // Telefondan yalnızca öğretmen anahtarları silinebilir.
+            if s.data.keys.iter().any(|k| k.id == no && k.admin) {
+                return Err("yönetici anahtarı telefondan silinemez (yalnızca yönetim panelinden)".into());
             }
             s.data.keys.retain(|k| k.id != no);
             "anahtar silindi".into()

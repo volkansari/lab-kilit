@@ -164,6 +164,51 @@ pub struct BilgisayarDurumu {
     pub t: i64,
 }
 
+/// Panelin imzaladığı geçerli mobil anahtar listesi (`olay/gecerli`): `(no, yönetici mi)`.
+/// Panele bağlı olmayan öğrenci bilgisayarları da silinen ya da yöneticilikten çıkarılan bir
+/// anahtarın komutlarını ve kodlarını hemen reddeder.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct GecerliAnahtarlar {
+    /// İmza zamanı (unix saniye); servis yalnızca daha yeni listeyi kabul eder.
+    pub t: i64,
+    pub anahtarlar: Vec<(u64, bool)>,
+}
+
+/// Veritabanındaki imzalı liste: `v` liste (JSON metni), `s` panelin Ed25519 imzası (base64).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct ImzaliListe {
+    pub v: String,
+    pub s: String,
+}
+
+const KEYLIST_CONTEXT: &[u8] = b"lab-kilit bulut gecerli anahtarlar v1";
+
+fn keylist_message(sid: &str, v: &str) -> Vec<u8> {
+    let mut m = KEYLIST_CONTEXT.to_vec();
+    for p in [sid.as_bytes(), v.as_bytes()] {
+        m.extend_from_slice(&(p.len() as u32).to_be_bytes());
+        m.extend_from_slice(p);
+    }
+    m
+}
+
+impl ImzaliListe {
+    pub fn sign(id: &crate::sign::Identity, sid: &str, list: &GecerliAnahtarlar) -> ImzaliListe {
+        let v = serde_json::to_string(list).unwrap_or_default();
+        let s = crate::b64::encode(&id.sign(&keylist_message(sid, &v)));
+        ImzaliListe { v, s }
+    }
+
+    /// Okulun sabitlenmiş panelinin imzasıysa listeyi döndürür.
+    pub fn verify(&self, panel_pub: &[u8], sid: &str) -> Result<GecerliAnahtarlar, String> {
+        let sig = crate::b64::decode(&self.s).ok_or("bozuk imza")?;
+        if !crate::sign::verify_panel(panel_pub, &keylist_message(sid, &self.v), &sig) {
+            return Err("anahtar listesi bu bilgisayarın yönetim panelince imzalanmamış".into());
+        }
+        serde_json::from_str(&self.v).map_err(|e| format!("geçersiz anahtar listesi: {e}"))
+    }
+}
+
 /// Telefondan gelen anlık komut kaydı: `{ "t": unix saniye, "komut": { "tur": ..., ... } }`
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Istek {
@@ -546,6 +591,21 @@ mod tests {
         assert!(i.komut.targets("x") && !i.komut.teacher_allowed());
     }
 
+    #[test]
+    fn signed_key_list() {
+        let pk = crate::sign::Identity::generate_pkcs8().unwrap();
+        let panel = crate::sign::Identity::from_pkcs8(&pk).unwrap();
+        let other = crate::sign::Identity::from_pkcs8(&crate::sign::Identity::generate_pkcs8().unwrap()).unwrap();
+        let list = GecerliAnahtarlar { t: 5, anahtarlar: vec![(1, true), (1765180000000999, false)] };
+        let s = ImzaliListe::sign(&panel, "okul", &list);
+        assert_eq!(s.verify(&panel.public(), "okul").unwrap(), list);
+        // Başka okul, başka panel ya da değiştirilmiş liste reddedilir.
+        assert!(s.verify(&panel.public(), "baska").is_err());
+        assert!(s.verify(&other.public(), "okul").is_err());
+        let forged = ImzaliListe { v: s.v.replace("true", "false"), ..s.clone() };
+        assert!(forged.verify(&panel.public(), "okul").is_err());
+    }
+
     /// Telefonun formlarının ürettiği işlemler (mobil/lib/yonetim.dart) burada da okunmalı.
     #[test]
     fn change_json_from_phone() {
@@ -645,6 +705,13 @@ mod tests {
         db.put("parcalar/u/0", &part).unwrap();
         db.delete("parcalar/u").unwrap();
         assert!(db.keys("parcalar").unwrap().is_empty());
+        // Panelin imzalı anahtar listesi yazılır ve geri okunup doğrulanır.
+        let panel = crate::sign::Identity::from_pkcs8(&crate::sign::Identity::generate_pkcs8().unwrap()).unwrap();
+        let list = GecerliAnahtarlar { t: 7, anahtarlar: vec![(1765180000000999, true)] };
+        db.put("olay/gecerli", &ImzaliListe::sign(&panel, &sid, &list)).unwrap();
+        let back: ImzaliListe = db.get("olay/gecerli").unwrap().unwrap();
+        assert_eq!(back.verify(&panel.public(), &sid).unwrap(), list);
+        db.delete("olay/gecerli").unwrap();
     }
 
     const VECTOR_KEY: &str = "4b4eed38df2864546d3025fdf32efbf560cfa220b724317b73c377ede271f9c3";

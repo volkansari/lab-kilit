@@ -49,6 +49,12 @@
               "$diger": { ".validate": false }
             }
           },
+          "gecerli": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+            ".validate": "newData.hasChildren(['v', 's']) && newData.child('v').isString() && newData.child('v').val().length <= 100000 && newData.child('s').isString() && newData.child('s').val().length <= 200",
+            "v": { ".validate": true }, "s": { ".validate": true },
+            "$diger": { ".validate": false }
+          },
           "$diger": { ".validate": false }
         },
         "parcalar": {
