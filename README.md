@@ -35,6 +35,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 
 **İstemci**
 - Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- **Dokunmatik ekranlarda** (akıllı tahta, dokunmatik dizüstü) mobil kod alanına parmakla dokununca sistemin ekran klavyesi açılır: Windows'ta Ekran Klavyesi (`osk.exe`), Linux'ta Onboard (yoksa kurulu ekran klavyesi: eta-keyboard, florence, matchbox-keyboard, xvkbd; GNOME'da ekran klavyesi ayarı da açılır). Fareyle tıklamada açılmaz.
 - Öğretmen medya eklediyse kilit ekranı **tam ekran resim / video gösterisine** döner. Bir tuşa basılınca veya ekrana dokunulunca kod kartı açılır; 30 saniye işlem yapılmazsa gösteri sürer.
 - **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
 - **Ders sayacı:** Kilit açıkken ekranın sağ üst köşesinde dersin bitimine (teneffüste sonraki derse) kalan süreyi gösteren küçük, her zaman üstte, sürüklenebilir bir pencere. Son 5 dakikada turuncuya döner.

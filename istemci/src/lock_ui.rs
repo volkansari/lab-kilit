@@ -39,7 +39,12 @@ struct LockApp {
     media_mode: bool,
     /// Kilit kartının açık kalacağı an (son tuş / tıklamadan sonra)
     card_until: Option<Instant>,
+    /// Ekran klavyesinin son açıldığı an (dokunmatik ekranda kod alanına dokunulunca)
+    osk_at: Option<Instant>,
 }
+
+/// Ekran klavyesi açıldıktan sonra kilit penceresi bu süre öne getirilmez (Linux'ta klavyeyi örtmesin).
+const OSK_KEEP: Duration = Duration::from_secs(60);
 
 /// Kilit kartı bu kadar işlem yapılmazsa medya gösterisine dönülür.
 const CARD_IDLE: Duration = Duration::from_secs(30);
@@ -96,6 +101,7 @@ pub fn run() {
                 player: Player::default(),
                 media_mode: false,
                 card_until: None,
+                osk_at: None,
             }))
         }),
     );
@@ -191,7 +197,8 @@ impl eframe::App for LockApp {
         } else if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if self.unlocked_at.is_none() && self.last_focus.elapsed() > Duration::from_secs(2) {
+        let osk_open = !cfg!(windows) && self.osk_at.is_some_and(|t| t.elapsed() < OSK_KEEP);
+        if self.unlocked_at.is_none() && !osk_open && self.last_focus.elapsed() > Duration::from_secs(2) {
             self.last_focus = Instant::now();
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             // Pencere yöneticisi tam ekranı uygulamadıysa pencereyi monitör boyutuna zorla.
@@ -370,6 +377,17 @@ impl eframe::App for LockApp {
                                         .horizontal_align(egui::Align::Center)
                                         .desired_width(200.0),
                                 );
+                                // Dokunmatik ekranda kod alanına dokunulunca sistemin ekran klavyesi açılır
+                                // (fareyle tıklamada açılmaz).
+                                let touched = ui.input(|i| {
+                                    i.events.iter().any(|e| {
+                                        matches!(e, egui::Event::Touch { phase: egui::TouchPhase::Start, pos, .. } if te.rect.expand(8.0).contains(*pos))
+                                    })
+                                });
+                                if enabled && touched && self.osk_at.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+                                    self.osk_at = Some(Instant::now());
+                                    std::thread::spawn(crate::platform::show_screen_keyboard);
+                                }
                                 // Enter her zaman gönderir (odak durumundan bağımsız).
                                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
                                 if enabled && !te.has_focus() && admin.is_none() {
