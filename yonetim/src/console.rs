@@ -19,6 +19,7 @@ const HELP: &str = "Komutlar:
   dosya <yol>                   dosyayı tüm çevrimiçi bilgisayarlara gönder
   calistir <komut>              tüm çevrimiçi bilgisayarlarda program aç
   kapat|yenidenbaslat [hepsi|ad]
+  uyandir [hepsi|ad]            kapalı bilgisayarları Wake on LAN / WLAN ile aç
   grup <ad> <grup>              bilgisayarı gruba ata
   mobil <öğretmen>              mobil anahtar (5 haneli kod) oluştur
   anahtarlar                    kayıtlı anahtarlar
@@ -71,6 +72,22 @@ pub fn run(sh: SharedRef) {
             "calistir" => println!("{} bilgisayarda çalıştırıldı", s.send_to(&targets(&s, ""), ToClient::Run(rest.into()))),
             "kapat" => println!("{} bilgisayar kapatılıyor", s.send_to(&targets(&s, rest), ToClient::Power(PowerAction::Shutdown))),
             "yenidenbaslat" => println!("{} bilgisayar yeniden başlatılıyor", s.send_to(&targets(&s, rest), ToClient::Power(PowerAction::Restart))),
+            "uyandir" => {
+                let arg = rest.trim();
+                let ids: Vec<String> = s
+                    .clients
+                    .values()
+                    .filter(|c| {
+                        if arg.is_empty() || arg == "hepsi" {
+                            !c.online
+                        } else {
+                            c.hostname.eq_ignore_ascii_case(arg) || c.id == arg
+                        }
+                    })
+                    .map(|c| c.id.clone())
+                    .collect();
+                println!("{}", s.wake(&ids).text());
+            }
             "dosya" => {
                 let ids = targets(&s, "");
                 drop(s);

@@ -25,6 +25,7 @@ mod servis_drive;
 mod transfer_ui;
 #[cfg(windows)]
 mod tray;
+mod uyandirma;
 
 const HELP: &str = "Lab Kilit İstemci
 

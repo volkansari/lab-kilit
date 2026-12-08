@@ -10,6 +10,9 @@ pub const PROTOCOL_V2: &str = "1.6.0";
 /// Uzaktan kaldırma ve sınıf Drive hesabı mesajlarını anlayan en eski sürüm.
 pub const PROTOCOL_V3: &str = "1.8.0";
 
+/// Uyandırma aracılığı (`ToClient::Wake`) mesajını anlayan en eski sürüm.
+pub const PROTOCOL_V4: &str = "1.9.0";
+
 /// İstemciden yönetim paneline giden mesajlar.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ToServer {
@@ -73,6 +76,10 @@ pub struct ClientInfo {
     /// Servisin kalıcı Ed25519 açık anahtarı (uzaktan kaldırma komutu buna imzalanır).
     #[serde(with = "crate::b64")]
     pub service_pub: Vec<u8>,
+    /// Ağ kartları (MAC adresleri): bilgisayar kapalıyken Wake on LAN / WLAN ile uyandırmak için.
+    pub nics: Vec<crate::wol::NetIface>,
+    /// Servisin ağ kartlarında uyandırmayı açma sonucu (boş: henüz denenmedi / servis yok)
+    pub wake: String,
 }
 
 /// Yönetim panelinden istemciye giden mesajlar.
@@ -113,6 +120,9 @@ pub enum ToClient {
         #[serde(with = "crate::b64")]
         sig: Vec<u8>,
     },
+    // --- 1.9.0 ve sonrası (yalnızca istemci [`PROTOCOL_V4`]+ ise gönderilir) ---
+    /// Bu MAC adreslerine kendi ağından sihirli paket gönder (panel başka ağdayken aracılık).
+    Wake { macs: Vec<String> },
 }
 
 /// Sınıfın kendi Google Drive hesabı: öğrenci bilgisayarındaki Lab Kilit servisi bu klasörü

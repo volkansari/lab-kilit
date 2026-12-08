@@ -17,6 +17,7 @@ pub mod sign;
 pub mod totp;
 pub mod transfer;
 pub mod util;
+pub mod wol;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

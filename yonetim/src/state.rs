@@ -53,6 +53,36 @@ pub struct KnownClient {
     pub ip: String,
     pub os: String,
     pub group: String,
+    /// Ağ kartları (MAC adresleri): bilgisayar kapalıyken Wake on LAN / WLAN ile uyandırmak için
+    #[serde(default)]
+    pub nics: Vec<lab_common::wol::NetIface>,
+}
+
+/// Uyandırma sonucu.
+#[derive(Default)]
+pub struct WakeReport {
+    /// Sihirli paket gönderilen bilgisayar sayısı
+    pub computers: usize,
+    /// Paketi kendi ağına yayan çevrimiçi bilgisayar sayısı
+    pub relays: usize,
+    /// MAC adresi bilinmeyen bilgisayarlar
+    pub missing: Vec<String>,
+}
+
+impl WakeReport {
+    pub fn text(&self) -> String {
+        let mut t = format!("⏰ {} bilgisayara uyandırma paketi gönderildi", self.computers);
+        if self.relays > 0 {
+            t.push_str(&format!(" ({} bilgisayar aracılık etti)", self.relays));
+        }
+        if !self.missing.is_empty() {
+            t.push_str(&format!(
+                ". MAC adresi bilinmiyor (1.9+ istemciyle en az bir kez bağlanmalı): {}",
+                self.missing.join(", ")
+            ));
+        }
+        t
+    }
 }
 
 /// Çalışma anındaki istemci bilgisi.
@@ -437,6 +467,64 @@ impl Shared {
             }
         }
         (sent, skipped)
+    }
+
+    /// Seçilen bilgisayarları Wake on LAN / WLAN ile uyandırır: sihirli paket panelden genel yayına ve
+    /// bilgisayarların ağlarının yayın adreslerine gider. Panel başka bir ağdaysa (yönlendiriciler yayını
+    /// geçirmez) aynı ağdaki çevrimiçi 1.9+ bilgisayarlardan en fazla ikisi paketi kendi ağına yayar.
+    pub fn wake(&mut self, ids: &[String]) -> WakeReport {
+        use lab_common::wol;
+        use std::net::Ipv4Addr;
+        let mut rep = WakeReport::default();
+        let mut macs: Vec<[u8; 6]> = Vec::new();
+        // (yayın adresi, önek)
+        let mut nets: Vec<(Ipv4Addr, u8)> = Vec::new();
+        for id in ids {
+            let Some(k) = self.data.known.get(id) else { continue };
+            let mut any = false;
+            for n in &k.nics {
+                if let Some(m) = wol::parse_mac(&n.mac) {
+                    any = true;
+                    if !macs.contains(&m) {
+                        macs.push(m);
+                    }
+                }
+                if let Some(b) = n.broadcast() {
+                    if !nets.iter().any(|x| x.0 == b) {
+                        nets.push((b, n.prefix));
+                    }
+                }
+            }
+            if any {
+                rep.computers += 1;
+            } else {
+                rep.missing.push(k.hostname.clone());
+            }
+        }
+        if macs.is_empty() {
+            return rep;
+        }
+        let mut relays: Vec<String> = Vec::new();
+        for (b, prefix) in &nets {
+            let near = self
+                .clients
+                .values()
+                .filter(|c| c.online && lab_common::release::at_least(&c.version, lab_common::protocol::PROTOCOL_V4))
+                .filter(|c| c.ip.parse::<Ipv4Addr>().is_ok_and(|ip| wol::same_subnet(ip, *b, *prefix)))
+                .filter(|c| !relays.contains(&c.id))
+                .take(2)
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>();
+            relays.extend(near);
+        }
+        let mac_text: Vec<String> = macs.iter().map(wol::format_mac).collect();
+        rep.relays = self.send_to(&relays, ToClient::Wake { macs: mac_text });
+        let bcasts: Vec<Ipv4Addr> = nets.iter().map(|x| x.0).collect();
+        std::thread::spawn(move || {
+            wol::send(&macs, &bcasts);
+        });
+        self.log(rep.text());
+        rep
     }
 
     pub fn all_groups(&self) -> Vec<String> {
