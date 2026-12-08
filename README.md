@@ -330,6 +330,19 @@ Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden kom
 | Öğretmen anahtarı ekleme / silme | | ✔ (panel açılınca etkinleşir) |
 | Yönetici anahtarı ekleme / silme | | yalnızca yönetim panelinden |
 
+**Öğretmen ekranı:** sınıflar (gruplar) ve **Tüm bilgisayarlar** kartı listelenir. Her kartta kaç bilgisayarın açık ve kilitli olduğu, bilgisayarların tek tek durumu (kapalı, kilitli, açık ve kimin açtığı) görünür. **Kilitle** / **Kilidi aç** düğmeleri o sınıfın ya da tüm okulun açık bilgisayarlarına uygulanır.
+
+**Yönetici ekranı** (telefondaki uygulamada **Sınıflar ve yönetim**), sekmeler:
+
+- **Sınıflar:** öğretmen ekranındakiler. Ek olarak her sınıf ve tüm bilgisayarlar için **Diğer** menüsü: mesaj gönder, zil çal, kapalıları uyandır (Wake on LAN), kapat, yeniden başlat, oturumu kapat.
+- **Duyurular:** kilit ekranında gösterilen duyuruları listeleme, ekleme (başlık, kısa özet, ayrıntı, bitiş tarihi, hedef sınıflar) ve silme.
+- **Bildirimler:** kilit açıkken öğrenci ekranında pencere olarak açılan bildirimleri listeleme, ekleme (başlık, metin, pencere boyutu, "Okudum" onayı istensin mi, bitiş tarihi, hedef sınıflar) ve silme.
+- **Medya:** telefondaki resim ya da videoyu kilit ekranı gösterisine ekleme (en fazla 25 MB), silme; hedef sınıflar seçilir. Dosya parçalar hâlinde şifreli yüklenir, bilgisayarlar indirip özetini doğrular.
+- **Ayarlar:** okul bilgileri, ders saatleri, genel ayarlar (kilit ve zil seçenekleri, kilit ekranı mesajı, kullanılmayan kilitli bilgisayarın kapanma süresi, günlük kapanma saatleri, engellenen programlar) ve gruplar.
+- **Anahtarlar:** kayıtlı anahtarları listeleme; yeni **öğretmen** anahtarı oluşturup QR kodunu gösterme ve öğretmen anahtarı silme. Yönetici anahtarları ve telefonun kendi anahtarı buradan silinemez.
+
+Telefon okul ekranındayken anahtarın hâlâ geçerli olduğunu her işlemden önce ve 30 saniyede bir denetler. Telefondan yapılan değişiklikler bilgisayarlara hemen gider; panel henüz almadıysa ekranda "yönetim paneli açılınca onun listesine de eklenecek" notu görünür.
+
 - Komutlar açık ve internete bağlı bilgisayarlara birkaç saniyede ulaşır; 3 dakikadan eski komutlar uygulanmaz (kapalı bir bilgisayar sonradan açılınca eski "kilidi aç" komutunu uygulamaz).
 - Kalıcı değişiklikler (duyuru, medya, ayarlar…) bilgisayarlara hemen uygulanır. Yönetim paneli açılınca bunları kendi verisine alır ve sonraki paketlerle tüm bilgisayarlara gönderir; değişiklikler 30 gün saklanır.
 - Uzak masaüstü, dosya gönderme, Google Drive, güncelleme, uzaktan kaldırma gibi işlemler yalnızca yönetim panelinden yapılır.
