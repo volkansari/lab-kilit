@@ -45,6 +45,8 @@ pub struct ServerData {
     pub admin_password: String,
     /// Panel açılırken şifre sorulmasın (bu bilgisayarda otomatik giriş)
     pub auto_login: bool,
+    /// Mobil bulut köprüsü (Firebase): telefondan kilit açma ve yönetim
+    pub bulut: crate::bulut::BulutConfig,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -195,6 +197,8 @@ impl Shared {
             data.lab_secret = random_token(16);
         }
         data.settings.migrate();
+        // Okul kimliği QR kodlarına yazılır; köprü kapalıyken de bulunur.
+        data.bulut.ensure_ids();
         if !data.lessons_initialized {
             data.lessons = default_lessons();
             data.lessons_initialized = true;
@@ -314,6 +318,7 @@ impl Shared {
             panel_version: lab_common::VERSION.to_string(),
             mobile_rev: self.mobile_rev(),
             drive_rev: Some(self.data.drive.direct_rev(group)),
+            bulut: self.data.bulut.for_bundle(),
         }
     }
 
@@ -324,7 +329,9 @@ impl Shared {
             .keys
             .iter()
             .filter_map(|k| match &k.kind {
-                KeyKind::Mobile { secret } => Some(MobileSecret { id: k.id, teacher: k.teacher.clone(), secret: secret.clone() }),
+                KeyKind::Mobile { secret } => {
+                    Some(MobileSecret { id: k.id, teacher: k.teacher.clone(), secret: secret.clone(), admin: k.admin })
+                }
                 _ => None,
             })
             .collect();

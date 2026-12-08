@@ -76,6 +76,35 @@ pub fn client_files(version: &str, platform: &str) -> Option<ClientFiles> {
     Some(ClientFiles { file, sums: sums.into() })
 }
 
+/// Kurulum paketinin hazırlanabildiği platformlar (öğrenci bilgisayarı).
+pub const PACKAGE_PLATFORMS: [&str; 5] = ["windows-x86_64", "windows-x86", "linux-x86_64", "linux-x86", "linux-x86_64-pardus23"];
+
+/// `platform` için `version` sürümünün tam kurulum programı (Windows `.exe`, Linux `.run`); imzalı
+/// SHA-256 listesinde bulunur. Panel başka işletim sistemi için kurulum paketi hazırlarken indirir.
+pub fn setup_files(version: &str, platform: &str) -> Option<ClientFiles> {
+    let (file, sums) = match platform {
+        "windows-x86_64" => (format!("LabKilit-Setup-{version}-x64.exe"), "WINDOWS-SHA256SUMS.txt"),
+        "windows-x86" => (format!("LabKilit-Setup-{version}-x86.exe"), "WINDOWS-X86-SHA256SUMS.txt"),
+        "linux-x86_64" => (format!("LabKilit-Setup-{version}-amd64.run"), "LINUX-SHA256SUMS.txt"),
+        "linux-x86" => (format!("LabKilit-Setup-{version}-i386.run"), "LINUX-I386-SHA256SUMS.txt"),
+        "linux-x86_64-pardus23" => (format!("LabKilit-Setup-{version}-pardus23-amd64.run"), "LINUX-PARDUS23-SHA256SUMS.txt"),
+        _ => return None,
+    };
+    Some(ClientFiles { file, sums: sums.into() })
+}
+
+/// Kurulum paketi penceresindeki uzun platform adı.
+pub fn package_label(platform: &str) -> &'static str {
+    match platform {
+        "windows-x86_64" => "Windows (64 bit)",
+        "windows-x86" => "Windows (32 bit)",
+        "linux-x86_64" => "Linux 64 bit: Ubuntu 24.04, Debian 13 ve sonrası",
+        "linux-x86" => "Linux 32 bit: Debian 12 ve sonrası",
+        "linux-x86_64-pardus23" => "Pardus 23 / Debian 12 (64 bit)",
+        _ => "Diğer",
+    }
+}
+
 /// Panelde gösterilecek kısa platform adı.
 pub fn platform_label(platform: &str) -> &'static str {
     match platform {

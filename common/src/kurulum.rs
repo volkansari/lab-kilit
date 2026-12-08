@@ -205,9 +205,129 @@ echo "Lab Kilit istemcisi kaldırıldı."
     .to_string()
 }
 
+// ---------------------------------------------------------------- Kurulum programıyla paket
+//
+// Panel başka işletim sistemi için paket hazırlarken o sistemin resmi kurulum programını (GitHub
+// sürümü, imzası doğrulanmış) pakete koyar; betikler onu sessiz kurulumla çalıştırır.
+
+/// Toplu iş (bat) satırında tırnak içinde sorun çıkaracak karakterler atılır.
+fn bat_value(s: &str) -> String {
+    s.chars().filter(|c| !matches!(c, '"' | '%' | '^' | '&' | '|' | '<' | '>' | '!' | '\r' | '\n')).collect::<String>().trim().to_string()
+}
+
+/// Kabuk için tek tırnaklı değer.
+fn sh_value(s: &str) -> String {
+    format!("'{}'", s.replace(['\r', '\n'], " ").trim().replace('\'', r"'\''"))
+}
+
+/// Windows: paketteki `LabKilit-Setup-….exe` ile öğrenci kurulumu (yönetici onayı istenir).
+pub fn windows_setup_install_script(setup: &str, k: &KurulumAyarlari, key_file: &str) -> String {
+    let mut args = String::from("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /COMPONENTS=istemci");
+    let server = bat_value(&k.server);
+    if !server.is_empty() {
+        args.push_str(&format!(" /SUNUCU={server}"));
+    }
+    let group = bat_value(&k.group);
+    if !group.is_empty() {
+        args.push_str(&format!(" /GRUP=\"{group}\""));
+    }
+    args.push_str(&format!(" /ANAHTARLAR=\"%~dp0{key_file}\""));
+    let lines = [
+        "@echo off".to_string(),
+        "chcp 65001 >nul".to_string(),
+        "title Lab Kilit Istemci Kurulumu".to_string(),
+        "echo Lab Kilit istemcisi kuruluyor (yonetici onayi istenebilir)...".to_string(),
+        format!("\"%~dp0{setup}\" {args}"),
+        "if errorlevel 1 (".to_string(),
+        "  echo Kurulum tamamlanamadi. Bu dosyayi yonetici olarak calistirip tekrar deneyin.".to_string(),
+        "  pause".to_string(),
+        "  exit /b 1".to_string(),
+        ")".to_string(),
+        "echo Kurulum tamamlandi. Istemci, kullanicilar oturum actiginda otomatik baslar.".to_string(),
+        "pause".to_string(),
+    ];
+    lines.join("\r\n") + "\r\n"
+}
+
+/// Windows: kurulum programıyla kurulmuş Lab Kilit'i kaldırır.
+pub fn windows_setup_uninstall_script() -> String {
+    let lines = [
+        "@echo off",
+        "chcp 65001 >nul",
+        "title Lab Kilit Kaldirma",
+        "set U=%ProgramFiles%\\LabKilit\\unins000.exe",
+        "if not exist \"%U%\" set U=%ProgramFiles(x86)%\\LabKilit\\unins000.exe",
+        "if not exist \"%U%\" (",
+        "  echo Lab Kilit bu bilgisayarda kurulu degil.",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        "\"%U%\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+        "echo Lab Kilit kaldirildi.",
+        "pause",
+    ];
+    lines.join("\r\n") + "\r\n"
+}
+
+/// Linux: paketteki `LabKilit-Setup-….run` ile öğrenci kurulumu (`sudo sh kur.sh`).
+pub fn linux_setup_install_script(setup: &str, k: &KurulumAyarlari, key_file: &str) -> String {
+    let mut args = String::from("--ogrenci --sessiz");
+    if !k.server.trim().is_empty() {
+        args.push_str(&format!(" --sunucu {}", sh_value(&k.server)));
+    }
+    if !k.group.trim().is_empty() {
+        args.push_str(&format!(" --grup {}", sh_value(&k.group)));
+    }
+    format!(
+        r#"#!/bin/sh
+# Lab Kilit öğrenci bilgisayarı kurulumu. Kullanım: sudo sh kur.sh
+set -e
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bu betiği root olarak çalıştırın: sudo sh $0"
+  exit 1
+fi
+DIR="$(cd "$(dirname "$0")" && pwd)"
+sh "$DIR/{setup}" {args} --anahtarlar "$DIR/{key_file}"
+echo "Kurulum tamamlandı. İstemci, kullanıcılar oturum açtığında otomatik başlar."
+"#
+    )
+}
+
+/// Linux: kurulum programıyla kurulmuş Lab Kilit'i kaldırır (`sudo sh kaldir.sh`).
+pub fn linux_setup_uninstall_script(setup: &str) -> String {
+    format!(
+        r#"#!/bin/sh
+# Lab Kilit'i kaldırır. Kullanım: sudo sh kaldir.sh
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bu betiği root olarak çalıştırın: sudo sh $0"
+  exit 1
+fi
+DIR="$(cd "$(dirname "$0")" && pwd)"
+sh "$DIR/{setup}" --kaldir --sessiz
+"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_scripts_pass_settings() {
+        let k = KurulumAyarlari { server: "192.168.7.252".into(), group: "Bilişim \"1\" & 2".into() };
+        let w = windows_setup_install_script("LabKilit-Setup-1.10.0-x64.exe", &k, "anahtarlar.lkp");
+        assert!(w.contains("\"%~dp0LabKilit-Setup-1.10.0-x64.exe\" /VERYSILENT"));
+        assert!(w.contains("/SUNUCU=192.168.7.252"));
+        // Tırnak ve & toplu iş dosyasını bozmasın diye atılır.
+        assert!(w.contains("/GRUP=\"Bilişim 1  2\""));
+        assert!(w.contains("/ANAHTARLAR=\"%~dp0anahtarlar.lkp\""));
+        assert!(w.contains("\r\n"));
+        let l = linux_setup_install_script("LabKilit-Setup-1.10.0-amd64.run", &KurulumAyarlari { server: String::new(), group: "it's".into() }, "anahtarlar.lkp");
+        assert!(l.contains(r#"sh "$DIR/LabKilit-Setup-1.10.0-amd64.run" --ogrenci --sessiz --grup 'it'\''s' --anahtarlar "$DIR/anahtarlar.lkp""#));
+        assert!(!l.contains("--sunucu"));
+        assert!(linux_setup_uninstall_script("x.run").contains("--kaldir"));
+        assert!(windows_setup_uninstall_script().contains("unins000.exe"));
+    }
 
     #[test]
     fn scripts_contain_essentials() {

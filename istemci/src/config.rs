@@ -13,6 +13,8 @@ pub struct ClientConfig {
     pub id: String,
     /// Sunucu adresi; boşsa ağda otomatik aranır
     pub server: String,
+    /// Ağda en son bulunan yönetim paneli adresi (`server` boşken önce buna sorulur)
+    pub last_server: String,
     pub group: String,
     /// Sunucudan alınan son yapılandırma (sunucuya ulaşılamazsa kullanılır)
     pub bundle: Option<ClientBundle>,

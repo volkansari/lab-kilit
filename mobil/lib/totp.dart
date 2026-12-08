@@ -60,11 +60,18 @@ bool isValidSecret(String s) {
   return n.length == 16 && n.split('').every(secretAlphabet.contains);
 }
 
+/// QR koddan okunan anahtar. `okul` / `no` doluysa anahtar mobil buluta bağlıdır
+/// (internetten sınıf kilidi; `yonetici` ise yönetim de).
+typedef KeyLink = ({String name, String secret, String okul, int no, bool yonetici});
+
+/// Okul kimliği biçimi (yönetim panelinin ürettiği base64url).
+final _schoolId = RegExp(r'^[A-Za-z0-9_-]{22,64}$');
+
 /// Yönetim panelinin gösterdiği QR kodu çözer (bkz. `common/src/totp.rs`: `key_uri`):
-/// `labkilit://anahtar?ad=<öğretmen>&k=<ABCD-EFGH-JKLM-NPQR>`.
+/// `labkilit://anahtar?ad=<öğretmen>&k=<ABCD-EFGH-JKLM-NPQR>[&o=<okul>&n=<no>[&y=1]]`.
 /// Yalnızca anahtar yazılı bir QR kod da kabul edilir (ad boş döner).
 /// Lab Kilit anahtarı değilse null döner.
-({String name, String secret})? parseKeyUri(String raw) {
+KeyLink? parseKeyUri(String raw) {
   final text = raw.trim();
   if (text.toLowerCase().startsWith('labkilit:')) {
     final Uri uri;
@@ -73,14 +80,34 @@ bool isValidSecret(String s) {
     } catch (_) {
       return null;
     }
-    final secret = uri.queryParameters['k'] ?? '';
+    final q = uri.queryParameters;
+    final secret = q['k'] ?? '';
     if (!isValidSecret(secret)) return null;
-    return (name: (uri.queryParameters['ad'] ?? '').trim(), secret: formatSecret(secret));
+    var okul = q['o'] ?? '';
+    final no = int.tryParse(q['n'] ?? '') ?? 0;
+    if (!_schoolId.hasMatch(okul) || no <= 0) okul = '';
+    return (
+      name: (q['ad'] ?? '').trim(),
+      secret: formatSecret(secret),
+      okul: okul,
+      no: okul.isEmpty ? 0 : no,
+      yonetici: okul.isNotEmpty && q['y'] == '1',
+    );
   }
   if (text.length <= 24 && isValidSecret(text)) {
-    return (name: '', secret: formatSecret(text));
+    return (name: '', secret: formatSecret(text), okul: '', no: 0, yonetici: false);
   }
   return null;
+}
+
+/// Anahtarın QR bağlantısı (yönetim panelindeki `key_uri` ile aynı biçim).
+String keyUri(String teacher, String secret, {String okul = '', int no = 0, bool yonetici = false}) {
+  var s = 'labkilit://anahtar?ad=${Uri.encodeComponent(teacher.trim())}&k=${formatSecret(secret)}';
+  if (okul.isNotEmpty) {
+    s += '&o=$okul&n=$no';
+    if (yonetici) s += '&y=1';
+  }
+  return s;
 }
 
 String codeAt(String secret, int step) {

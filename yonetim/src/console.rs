@@ -22,6 +22,7 @@ const HELP: &str = "Komutlar:
   uyandir [hepsi|ad]            kapalı bilgisayarları Wake on LAN / WLAN ile aç
   grup <ad> <grup>              bilgisayarı gruba ata
   mobil <öğretmen>              mobil anahtar (5 haneli kod) oluştur
+  yonetici <ad>                 yönetici mobil anahtarı oluştur (telefondan yönetim)
   anahtarlar                    kayıtlı anahtarlar
   yardim | cikis";
 
@@ -106,7 +107,8 @@ pub fn run(sh: SharedRef) {
                     println!("kullanım: grup <ad> <grup>");
                 }
             }
-            "mobil" if !rest.trim().is_empty() => {
+            "mobil" | "yonetici" if !rest.trim().is_empty() => {
+                let admin = cmd == "yonetici";
                 let id = s.next_id();
                 let secret = totp::generate_secret();
                 s.data.keys.push(KeyEntry {
@@ -114,10 +116,12 @@ pub fn run(sh: SharedRef) {
                     teacher: rest.trim().into(),
                     kind: KeyKind::Mobile { secret: secret.clone() },
                     created: Local::now().naive_local(),
+                    admin,
                 });
                 s.save();
                 s.push_bundles();
                 println!("Mobil anahtar: {secret}  (telefondaki uygulamaya girin)");
+                println!("QR bağlantısı: {}", totp::key_uri(rest.trim(), &secret, s.data.bulut.cloud_ref(id, admin)));
             }
             "anahtarlar" => {
                 for k in &s.data.keys {

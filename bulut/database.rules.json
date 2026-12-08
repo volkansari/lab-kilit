@@ -1,0 +1,74 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "okullar": {
+      "$sid": {
+        "anahtarlar": {
+          ".read": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+          "$no": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $no.length <= 24",
+            ".validate": "newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 20000",
+            "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+            "$diger": { ".validate": false }
+          }
+        },
+        "durum": {
+          ".read": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+          "$ad": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $ad.length <= 24",
+            ".validate": "newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 2000000",
+            "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+            "$diger": { ".validate": false }
+          }
+        },
+        "bilgisayarlar": {
+          ".read": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+          "$pc": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $pc.length <= 64",
+            ".validate": "newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 50000",
+            "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+            "$diger": { ".validate": false }
+          }
+        },
+        "olay": {
+          ".read": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+          "komutlar": {
+            "$id": {
+              ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $id.length <= 40",
+              ".validate": "newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 100000",
+              "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+              "$diger": { ".validate": false }
+            }
+          },
+          "islemler": {
+            "$id": {
+              ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $id.length <= 40",
+              ".validate": "newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 400000",
+              "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+              "$diger": { ".validate": false }
+            }
+          },
+          "gecerli": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+            ".validate": "newData.hasChildren(['v', 's']) && newData.child('v').isString() && newData.child('v').val().length <= 100000 && newData.child('s').isString() && newData.child('s').val().length <= 200",
+            "v": { ".validate": true }, "s": { ".validate": true },
+            "$diger": { ".validate": false }
+          },
+          "$diger": { ".validate": false }
+        },
+        "parcalar": {
+          ".read": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/)",
+          "$yukleme": {
+            ".write": "$sid.matches(/^[A-Za-z0-9_-]{22,64}$/) && $yukleme.length <= 40",
+            "$i": {
+              ".validate": "$i.length <= 4 && newData.hasChildren(['k', 'n', 'v']) && newData.child('k').isString() && newData.child('k').val().length <= 32 && newData.child('n').isString() && newData.child('n').val().length == 16 && newData.child('v').isString() && newData.child('v').val().length <= 800000",
+              "k": { ".validate": true }, "n": { ".validate": true }, "v": { ".validate": true },
+              "$diger": { ".validate": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}

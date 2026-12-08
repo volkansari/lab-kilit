@@ -35,6 +35,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 
 **İstemci**
 - Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı.
+- **Dokunmatik ekranlarda** (akıllı tahta, dokunmatik dizüstü) mobil kod alanına parmakla dokununca sistemin ekran klavyesi açılır: Windows'ta Ekran Klavyesi (`osk.exe`), Linux'ta Onboard (yoksa kurulu ekran klavyesi: eta-keyboard, florence, matchbox-keyboard, xvkbd; GNOME'da ekran klavyesi ayarı da açılır). Fareyle tıklamada açılmaz.
 - Öğretmen medya eklediyse kilit ekranı **tam ekran resim / video gösterisine** döner. Bir tuşa basılınca veya ekrana dokunulunca kod kartı açılır; 30 saniye işlem yapılmazsa gösteri sürer.
 - **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
 - **Ders sayacı:** Kilit açıkken ekranın sağ üst köşesinde dersin bitimine (teneffüste sonraki derse) kalan süreyi gösteren küçük, her zaman üstte, sürüklenebilir bir pencere. Son 5 dakikada turuncuya döner.
@@ -43,7 +44,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - Sunucuya ulaşılamasa da son alınan anahtarlarla çevrimdışı açılabilir: USB anahtarla ve **mobil kodla**. Mobil kod anahtarları öğrenci bilgisayarında yalnızca Lab Kilit servisinin okuyabildiği bir klasörde saklanır (bkz. [Lab Kilit servisi](#lab-kilit-servisi-öğrenci-bilgisayarı)).
 - **Bilgisayarlar arası dosya transferi:** `lab-istemci gonder` penceresinden başka bir öğrenciye veya öğretmene dosya gönderilir. Gelen dosyalar `~/LabKilit/Gelen` klasörüne kaydedilir ve bildirim gösterilir.
 - **İstemci penceresi menüsü:** Dosya gönderme penceresinin (masaüstündeki "Lab Kilit Dosya Gönder" kısayolu) üstünde **🔒 Kilitle** ve **❓ Hakkında** menüleri vardır. Kilitle, onay sorup bilgisayarı kilitler; kilidi öğretmen açar. Yönetim paneline bağlı değilken ve USB anahtar kayıtlı değilken kilitleme engellenir, çünkü kilidi açacak bir yol olmaz. Hakkında; sürümü, bilgisayar adını, grubu ve yönetim bilgisayarı bağlantısını gösterir.
-- Sunucu, yerel ağda UDP yayınıyla **otomatik bulunur**; adres girmek gerekmez.
+- Sunucu ağda **otomatik bulunur**; adres girmek gerekmez. Önce UDP yayınıyla kendi ağına ve son bulunan sunucuya sorar. Bulamazsa diğer IP gruplarını da tarar (ör. istemci 10.0.0.2, panel 192.168.7.252): kendi /16 aralığı ve 192.168.0.0/16, 172.16.0.0/16, 10.0.0.0/16 ağları, saniyede en fazla 5000 istekle, en sık 10 dakikada bir. Bulunan adres saklanır, sonraki açılışta önce ona sorulur. Panel bu aralıkların dışındaysa (ör. 10.20.x.x) sunucu adresini kurulumda yazın.
 
 ## Derleme
 
@@ -89,8 +90,11 @@ iscc /DAppVersion=1.0.0 installer\lab-kilit.iss
 
 ### Yönetim panelinden öğrenci kurulum paketi
 
-Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar:
-`lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.lkp` (şifreli), `kur.bat` / `kaldir.bat` (Linux istemcisi seçilirse `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`.
+Yönetim panelindeki **📦 Kurulum** düğmesi, öğrenci bilgisayarlarına USB bellekle taşınabilecek bir klasör hazırlar. Önce öğrenci bilgisayarlarının **işletim sistemi** seçilir: Windows 64/32 bit, Linux 64 bit (Ubuntu 24.04, Debian 13 ve sonrası), Linux 32 bit, Pardus 23 / Debian 12.
+
+- **Panelle aynı işletim sistemi:** `lab-istemci.exe`, seçilen sunucu adresi ve grupla `kurulum.json`, `anahtarlar.lkp` (şifreli), `kur.bat` / `kaldir.bat` (Linux'ta `kur.sh` / `kaldir.sh`) ve `BENIOKU.txt`. İnternet gerekmez.
+- **Başka işletim sistemi** (ör. Windows panelden Pardus tahtalar için): panelin sürümündeki resmi kurulum programı (`LabKilit-Setup-….exe` ya da `.run`) GitHub'dan indirilir ve imzalı SHA-256 listesiyle doğrulanır. Pakete kurulum programı, `anahtarlar.lkp`, `kurulum.json`, onu sessiz kurulumla çalıştıran `kur.bat` / `kur.sh` ve `kaldir.bat` / `kaldir.sh` konur. İndirilen dosya saklanır; aynı sürüm bir daha indirilmez.
+
 Öğrenci bilgisayarında `kur.bat` yönetici olarak çalıştırılınca programı `C:\Program Files\LabKilit` klasörüne kurar. Ayrıca Lab Kilit servisini, güvenlik duvarı kuralını, tüm kullanıcılar için otomatik başlatmayı ve masaüstü kısayolunu ekler. Linux'ta `sudo sh kur.sh` Lab Kilit servisini de kurar.
 
 **Anahtarlar pakette.** `anahtarlar.lkp` her zaman yönetim panelinin açık imza anahtarını içerir. **Kilit açma anahtarlarını pakete ekle** seçiliyse (varsayılan) tüm mobil ve USB anahtarlar da eklenir. Kurulum bunları yönetici yetkisiyle Lab Kilit servisinin korumalı klasörüne aktarır (`lab-istemci anahtar-yukle`). Böylece bilgisayar yönetime hiç bağlanmadan da mobil kodla ya da USB anahtarla açılabilir. Bilgisayar yönetime ilk bağlandığında güncel anahtarlar panelden gelir ve paketten gelenlerin yerini alır. Dosya şifrelidir: bilgisayarda ya da tahtada açılınca içindeki anahtarlar okunmaz. Şifre programın içinde olduğundan bu, kaynak kodu inceleyen kararlı birine karşı tam koruma değildir; paketi yine de öğrencilerin erişemeyeceği yerde saklayın. Eski panellerin ürettiği düz `anahtarlar.json` dosyaları da kabul edilir.
@@ -197,7 +201,7 @@ sudo apt install ./lab-yonetim_*.deb   # öğretmen
    lab-istemci.exe --grup 10-A
    lab-istemci.exe --sunucu 192.168.1.10
    ```
-   Sunucu ve istemciler farklı alt ağlardaysa `--sunucu` gerekir.
+   Sunucu ve istemciler farklı alt ağlardaysa istemci paneli diğer IP gruplarını tarayarak da bulur (192.168.0.0/16, 172.16.0.0/16, 10.0.0.0/16); daha hızlı bağlanması ya da panel bu aralıkların dışındaysa `--sunucu` verin.
 5. **Dosya gönderme kısayolu:** Masaüstüne hedefi `"C:\Program Files\LabKilit\lab-istemci.exe" gonder` olan bir kısayol koyun. Aynı kısayolu `shell:sendto` klasörüne koyarsanız öğrenciler dosyaya sağ tıklayıp **Gönder → Lab Kilit** ile gönderebilir.
 
 ### Güncelleme (GitHub üzerinden)
@@ -303,10 +307,41 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
 3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
 
-- Uygulama internet veya ağ bağlantısı kullanmaz; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır).
+- Kod üretmek için internet gerekmez; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır). İnternet yalnızca aşağıdaki [mobil bulut](#internetten-sınıf-yönetimi-mobil-bulut) özellikleri için kullanılır.
 - Yönetim bilgisayarına bağlı bir öğrenci bilgisayarında kodu yönetim bilgisayarı doğrular. Bağlantı yokken kodu öğrenci bilgisayarındaki Lab Kilit servisi doğrular. Anahtarlar bu servise şifreli olarak gönderilir ve yalnızca servisin okuyabildiği bir klasörde saklanır. Öğrenci hesabı anahtarları okuyamadığı için öğrenciler kod üretemez (bkz. [Lab Kilit servisi](#lab-kilit-servisi-öğrenci-bilgisayarı)).
 - Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin. Kodları yönetim bilgisayarında ve bağlı öğrenci bilgisayarlarında hemen geçersiz olur. O sırada bağlı olmayan bir bilgisayar, silinen anahtarı yönetim bilgisayarına yeniden bağlandığında öğrenir.
 - Kod algoritması: HMAC-SHA256, 30 saniyelik adım, 5 hane (`common/src/totp.rs` ve `mobil/lib/totp.dart`; iki tarafın test vektörleri aynıdır).
+
+### İnternetten sınıf yönetimi (mobil bulut)
+
+Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden komut gönderir. **Yönetim panelinin açık olması gerekmez**: bilgisayarlar komutları kendileri alır, panel açıldığında yapılanları öğrenir.
+
+1. Yönetim panelinde **⚙ Ayarlar → 📱 Mobil** bölümünde **Mobil bulut köprüsü açık** kutusunu işaretleyin. Panel okul kimliğini üretir ve bilgisayarlara bildirir (bilgisayarların bir kez panele bağlanması gerekir).
+2. **🔑 Anahtarlar → 📱 Mobil Anahtar** bölümünde anahtar oluştururken **Öğretmen** ya da **Yönetici** seçin. Gösterilen QR kodu telefondaki uygulamaya okutun. Daha önce eklenmiş anahtarlar için **QR kodu göster** ile yeni QR kodu okutmak yeterlidir; anahtar okula bağlanır.
+3. Anahtar kartında **Sınıfları kilitle / aç** (öğretmen) ya da **Sınıflar ve yönetim** (yönetici) düğmesi çıkar.
+
+| | Öğretmen anahtarı | Yönetici anahtarı |
+|---|---|---|
+| 5 haneli kilit açma kodu | ✔ | ✔ |
+| Bir sınıfı / tüm okulu kilitleme ve kilidini açma | ✔ | ✔ |
+| Mesaj, zil, kapat / yeniden başlat / oturumu kapat, kapalıları uyandırma | | ✔ |
+| Duyuru, bildirim, kilit ekranı resim / videosu (gruba göre, en fazla 25 MB) | | ✔ |
+| Okul bilgileri, ders saatleri, genel ayarlar, gruplar | | ✔ |
+| Öğretmen anahtarı ekleme / silme | | ✔ (panel açılınca etkinleşir) |
+| Yönetici anahtarı ekleme / silme | | yalnızca yönetim panelinden |
+
+- Komutlar açık ve internete bağlı bilgisayarlara birkaç saniyede ulaşır; 3 dakikadan eski komutlar uygulanmaz (kapalı bir bilgisayar sonradan açılınca eski "kilidi aç" komutunu uygulamaz).
+- Kalıcı değişiklikler (duyuru, medya, ayarlar…) bilgisayarlara hemen uygulanır. Yönetim paneli açılınca bunları kendi verisine alır ve sonraki paketlerle tüm bilgisayarlara gönderir; değişiklikler 30 gün saklanır.
+- Uzak masaüstü, dosya gönderme, Google Drive, güncelleme, uzaktan kaldırma gibi işlemler yalnızca yönetim panelinden yapılır.
+- Telefondan eklenen ya da silinen öğretmen anahtarları yönetim paneli açılınca geçerli olur, çünkü anahtarları öğrenci bilgisayarlarındaki Lab Kilit servisine panel dağıtır. Yönetici anahtarları telefondan eklenemez ve silinemez.
+- **Panelde silinen anahtar hemen geçersiz olur:** telefon okula bağlanamaz (açık ekranı da en geç 30 saniyede kapanır) ve gönderdiği komutlar reddedilir. Panel, geçerli anahtarların listesini kendi imzasıyla buluta yazar; öğrenci bilgisayarları panele bağlı olmasalar da bu listeyi alır ve silinen anahtarın komutlarını ve 5 haneli kodlarını kabul etmez. Yöneticilikten çıkarılan anahtarın yönetici komutları da aynı şekilde reddedilir.
+- Altyapı: Firebase Realtime Database (`labkilit-bulut` projesi, kurallar `bulut/` klasöründe). Ücretsiz planda aynı anda yaklaşık **100 bağlantı** sınırı vardır: her açık öğrenci bilgisayarı bir bağlantı kullanır. Daha büyük okullar için Firebase projesinin ücretli plana (Blaze) geçirilmesi gerekir.
+
+**Güvenlik:** Firebase yalnızca bir posta kutusudur; her kayıt şifreli ve imzalıdır (ChaCha20-Poly1305).
+- Komut ve değişiklikler, gönderen telefonun mobil anahtarından türetilen anahtarla şifrelenir. Öğrenci bilgisayarında bunları mobil anahtarları saklayan Lab Kilit servisi doğrular; öğrenci veya okul dışından biri komut uyduramaz. Öğretmen anahtarının yönetici işlemleri reddedilir.
+- Bilgisayar durumları ve medya dosyaları okulun ortak anahtarıyla şifrelenir; bu anahtar telefonlara kendi anahtarlarıyla şifreli verilir ve bir anahtar silinince ya da yöneticilikten çıkarılınca yenilenir. Medya dosyalarının özeti imzalı değişiklik kaydında taşındığı için dosya değiştirilemez.
+- Ortak anahtar öğrenci bilgisayarının yapılandırma dosyasında da bulunur; bu dosyayı okuyabilen bir öğrenci bilgisayar durumlarını okuyabilir ya da sahte durum yazabilir, ancak komut gönderemez. Okul kimliğini bilen biri kayıtları silerek komutların ulaşmasını engelleyebilir.
+- Köprü panelden kapatılınca telefonların anahtar kayıtları silinir ve ortak anahtarlar yenilenir.
 
 **Kurulum dosyaları:** Her sürümde `LabKilitMobil-<sürüm>.apk` (Android) ve `LabKilitMobil-<sürüm>-unsigned.ipa` (iPhone) yayımlanır.
 - **Android:** APK dosyasını telefona indirip açın ("bilinmeyen kaynaklardan yükleme" izni istenir). APK hata ayıklama anahtarıyla imzalıdır. Google Play'e yüklemek için kendi imza anahtarınız gerekir.
@@ -314,7 +349,7 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 
 **Web sürümü (kurulum gerektirmez):** https://labkilit.web.app
 - Telefonun tarayıcısında açın, **Anahtar ekle** ile QR kodu okutun ya da anahtarı elle girin. Anahtar telefonun tarayıcısında (localStorage) saklanır; sayfa her açılışta kodları oradan üretir.
-- Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir.
+- Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir. (Mobil bulut kullanılıyorsa Firebase'e yalnızca anahtarla şifrelenmiş komutlar yazılır, anahtarın kendisi gönderilmez.)
 - Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Sayfa bir kez açıldıktan sonra internetsiz de çalışır (QR okutma için kamera izni ve ilk açılışta internet gerekir).
 - Tarayıcı verileri (site verileri/çerezler) silinirse anahtarlar da silinir; yeniden eklenmesi gerekir. iPhone'da Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre kullanılmazsa silebilir; bu yüzden ana ekrana ekleyin.
 - Her sürümde `LabKilitMobil-web-<sürüm>.zip` de yayımlanır; isterseniz kendi sunucunuzda yayınlayabilirsiniz (HTTPS gerekir, aksi hâlde kamera açılmaz).
@@ -408,18 +443,21 @@ Bağlantıyı kestiğinizde veya eşitlemeyi kapattığınızda öğrenci bilgis
 - Mobil anahtarlar düz metin olarak yalnızca yönetim bilgisayarında saklanır. Öğrenci bilgisayarındaki Lab Kilit servisine yalnızca o servisin açabileceği şekilde şifreli gönderilir. Bağlıyken kodu yönetim bilgisayarı, bağlı değilken servis doğrular; aynı kod bir bilgisayarda yalnızca bir kez kullanılabilir.
 - Uzak masaüstü 1.6+ istemcilerde JPEG akışıdır. Kart önizlemeleri 3 saniyede bir 400 piksel genişliğindedir, açık uzak masaüstü penceresi ise seçilen FPS'te 1920 piksele kadardır.
 - Uzaktan güncelleme dosyaları istemcilere panelin dosya portundan (TCP 7877) verilir. Servis yalnızca `127.0.0.1:7882` adresini dinler.
+- Mobil bulut açıksa öğrenci bilgisayarları ve panel ayrıca Firebase Realtime Database'e HTTPS (443) ile bağlanır; telefon komutları canlı akışla (SSE) gelir (bkz. [mobil bulut](#internetten-sınıf-yönetimi-mobil-bulut), `common/src/bulut.rs`).
 
 ## Proje yapısı
 
 ```
 common/    paylaşılan kod: modeller, protokol, çerçeveleme, Argon2/SHA-256,
            dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları,
-           kurulum.rs kurulum ayarları ve dağıtım betikleri, totp.rs mobil kod
+           kurulum.rs kurulum ayarları ve dağıtım betikleri, totp.rs mobil kod,
+           bulut.rs mobil bulut (şifreli kayıtlar, Firebase Realtime Database)
 yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
            net.rs ağ sunucusu, state.rs kalıcı veri, console.rs konsol modu
 installer/ Inno Setup betiği (LabKilit-Setup.exe)
 packaging/ Linux .desktop dosyaları (deb paketleri için)
-mobil/     Lab Kilit Mobil: 5 haneli kod üreten Flutter uygulaması (Android, iOS)
+mobil/     Lab Kilit Mobil: 5 haneli kod, internetten sınıf kilidi ve yönetim (Flutter: Android, iOS, web)
+bulut/     mobil bulutun Firebase güvenlik kuralları (firebase deploy --only database)
 assets/ikon/ uygulama simgesi (penguen ve asma kilit); ciz.ps1 ile yeniden çizilir:
            powershell -ExecutionPolicy Bypass -File assets/ikon/ciz.ps1
 istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, lesson_timer.rs ders sayacı, popup.rs bildirim,

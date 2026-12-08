@@ -328,6 +328,65 @@ fn dirs_autostart() -> std::path::PathBuf {
         .join("autostart")
 }
 
+/// İşletim sisteminin ekran klavyesini açar (dokunmatik ekranda kod alanına dokunulunca).
+/// Windows: Ekran Klavyesi (osk.exe; kilit ekranının üstünde açılabilir). Linux: Onboard (açıksa
+/// gösterilir), yoksa kurulu ilk ekran klavyesi; GNOME'da ekran klavyesi ayarı da açılır.
+pub fn show_screen_keyboard() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+        // 32 bit program 64 bit Windows'ta System32 yerine SysWOW64'ü görür; osk.exe orada yoktur.
+        let path = [format!(r"{windir}\Sysnative\osk.exe"), format!(r"{windir}\System32\osk.exe")]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file())
+            .unwrap_or_else(|| "osk.exe".into());
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (verb, file) = (wide("open"), wide(&path));
+        // osk.exe "uiAccess" ister: CreateProcess ile değil ShellExecute ile başlatılmalı.
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::process::{Command, Stdio};
+        let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        let running = |name: &str| quiet(Command::new("pgrep").args(["-x", name]));
+        let exists = |name: &str| {
+            let check = format!("command -v {name}");
+            quiet(Command::new("sh").args(["-c", check.as_str()]))
+        };
+        if std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME") {
+            let _ = quiet(Command::new("gsettings").args(["set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", "true"]));
+        }
+        if exists("onboard") {
+            // Kilit ekranı her zaman üstte; Onboard'un da üstte kalması istenir (ayar yoksa yok sayılır).
+            let _ = quiet(Command::new("gsettings").args(["set", "org.onboard.window", "force-to-top", "true"]));
+            if running("onboard") {
+                let _ = quiet(Command::new("dbus-send").args([
+                    "--type=method_call",
+                    "--dest=org.onboard.Onboard",
+                    "/org/onboard/Onboard/Keyboard",
+                    "org.onboard.Onboard.Keyboard.Show",
+                ]));
+            } else {
+                let _ = Command::new("onboard").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            }
+            return;
+        }
+        for k in ["eta-keyboard", "florence", "matchbox-keyboard", "xvkbd"] {
+            if exists(k) {
+                if !running(k) {
+                    let _ = Command::new(k).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+                }
+                return;
+            }
+        }
+    }
+}
+
 /// Kilit ekranı açıkken Windows tuşu, Alt+Tab, Alt+F4, Alt+Esc, Ctrl+Esc tuşlarını engeller.
 /// (Ctrl+Alt+Del işletim sistemi tarafından engellenemez; bunun için Görev Yöneticisi
 /// kapatılır ve kilit ekranı kapatılırsa ajan tarafından hemen yeniden açılır.)

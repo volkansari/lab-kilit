@@ -5,7 +5,8 @@ edition.workspace = true
 description = "Lab Kilit - Bilgisayar laboratuvarı yönetim paneli"
 
 [dependencies]
-lab-common.workspace = true
+# gdrive: Google Drive ve Firebase (HTTPS) istemcileri
+lab-common = { workspace = true, features = ["gdrive"] }
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
