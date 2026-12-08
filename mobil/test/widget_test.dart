@@ -46,8 +46,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(Icons.info_outline));
     await tester.pumpAndSettle();
-    expect(find.text('Developed by Volkan Sarı with AI assistance.'), findsOneWidget);
-    expect(find.text('Licensed under MIT.'), findsOneWidget);
+    expect(find.text('Volkan Sarı tarafından yapay zekâ desteğiyle geliştirildi.'), findsOneWidget);
+    expect(find.text('MIT lisansıyla dağıtılır.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

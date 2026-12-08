@@ -148,8 +148,8 @@ impl TransferApp {
                     ui.heading(format!("Lab Kilit İstemci  v{VERSION}"));
                     ui.label("Bilgisayar laboratuvarı kilit ve yönetim sistemi");
                     ui.label("Rust + egui ile yazılmıştır.");
-                    ui.label("Developed by Volkan Sarı with AI assistance.");
-                    ui.label("Licensed under MIT.");
+                    ui.label("Volkan Sarı tarafından yapay zekâ desteğiyle geliştirildi.");
+                    ui.label("MIT lisansıyla dağıtılır.");
                 });
                 ui.separator();
                 egui::Grid::new("about").num_columns(2).show(ui, |ui| {

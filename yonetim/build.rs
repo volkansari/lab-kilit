@@ -8,7 +8,7 @@ fn main() {
     res.set_icon("../assets/ikon/lab-kilit.ico");
     res.set("ProductName", "Lab Kilit");
     res.set("FileDescription", "Lab Kilit - Yönetim paneli");
-    res.set("LegalCopyright", "MIT License");
+    res.set("LegalCopyright", "MIT Lisansı");
     // Kaynak derleyici (rc.exe) bulunamazsa derleme durmasın; yalnızca simgesiz .exe üretilir.
     if let Err(e) = res.compile() {
         println!("cargo:warning=Windows simgesi eklenemedi: {e}");

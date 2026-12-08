@@ -66,9 +66,9 @@ class AboutPage extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 32),
-          const Text('Developed by Volkan Sarı with AI assistance.', textAlign: TextAlign.center),
+          const Text('Volkan Sarı tarafından yapay zekâ desteğiyle geliştirildi.', textAlign: TextAlign.center),
           const SizedBox(height: 4),
-          const Text('Licensed under MIT.', textAlign: TextAlign.center),
+          const Text('MIT lisansıyla dağıtılır.', textAlign: TextAlign.center),
         ],
       ),
     );
