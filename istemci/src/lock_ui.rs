@@ -41,6 +41,41 @@ struct LockApp {
     card_until: Option<Instant>,
     /// Ekran klavyesinin son açıldığı an (dokunmatik ekranda kod alanına dokunulunca)
     osk_at: Option<Instant>,
+    /// Kilit kartındaki rakam tuş takımı açık (kod alanına tıklanınca / dokununca)
+    keypad: bool,
+}
+
+/// Kilit kartındaki rakam tuş takımının bir tuşu.
+enum Pad {
+    Digit(char),
+    Back,
+    Clear,
+}
+
+/// Dokunmatik ekranlar için 3x4 rakam tuş takımı; basılan tuşu döndürür.
+fn keypad(ui: &mut egui::Ui, color: Color32) -> Option<Pad> {
+    let mut out = None;
+    let size = vec2(84.0, 50.0);
+    let rows: [[(&str, Option<Pad>); 3]; 4] = [
+        [("1", None), ("2", None), ("3", None)],
+        [("4", None), ("5", None), ("6", None)],
+        [("7", None), ("8", None), ("9", None)],
+        [("Temizle", Some(Pad::Clear)), ("0", None), ("Sil", Some(Pad::Back))],
+    ];
+    for row in rows {
+        ui.horizontal(|ui| {
+            // Satırı ortala: 3 tuş + 2 aralık
+            let w = 3.0 * size.x + 2.0 * ui.spacing().item_spacing.x;
+            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+            for (label, special) in row {
+                let text = RichText::new(label).size(if label.len() > 2 { 16.0 } else { 24.0 }).color(color);
+                if ui.add(egui::Button::new(text).min_size(size)).clicked() {
+                    out = Some(special.unwrap_or_else(|| Pad::Digit(label.chars().next().unwrap_or('0'))));
+                }
+            }
+        });
+    }
+    out
 }
 
 /// Ekran klavyesi açıldıktan sonra kilit penceresi bu süre öne getirilmez (Linux'ta klavyeyi örtmesin).
@@ -102,6 +137,7 @@ pub fn run() {
                 media_mode: false,
                 card_until: None,
                 osk_at: None,
+                keypad: false,
             }))
         }),
     );
@@ -387,6 +423,26 @@ impl eframe::App for LockApp {
                                 if enabled && touched && self.osk_at.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
                                     self.osk_at = Some(Instant::now());
                                     std::thread::spawn(crate::platform::show_screen_keyboard);
+                                }
+                                // Rakam tuş takımı: sistemin ekran klavyesi açılmasa da (ör. dokunma fare
+                                // tıklaması olarak geliyorsa ya da klavye kilit ekranının arkasında kalıyorsa)
+                                // kod dokunarak girilebilsin.
+                                if enabled && (touched || te.clicked()) {
+                                    self.keypad = true;
+                                }
+                                if enabled && self.keypad {
+                                    ui.add_space(6.0);
+                                    if let Some(k) = keypad(ui, bg) {
+                                        match k {
+                                            Pad::Digit(c) if self.code.len() < 5 => self.code.push(c),
+                                            Pad::Digit(_) => {}
+                                            Pad::Back => {
+                                                self.code.pop();
+                                            }
+                                            Pad::Clear => self.code.clear(),
+                                        }
+                                        self.error = None;
+                                    }
                                 }
                                 // Enter her zaman gönderir (odak durumundan bağımsız).
                                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
