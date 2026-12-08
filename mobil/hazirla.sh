@@ -20,6 +20,14 @@ if [ -f android/app/src/main/AndroidManifest.xml ]; then
   fi
   rm -f android/app/src/main/AndroidManifest.xml.bak
 fi
+# Sürüm derlemesindeki lint denetimi kapatılır: Android lint, image_picker eklentisini incelerken
+# kendi hatasıyla çöküyor ("Unexpected failure during lint analysis") ve APK derlenmiyor.
+for f in android/app/build.gradle.kts android/app/build.gradle; do
+  if [ -f "$f" ] && ! grep -q 'checkReleaseBuilds' "$f"; then
+    printf '\n// hazirla.sh: sürüm derlemesinde lint (bkz. hazirla.sh)\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n' >> "$f"
+    break
+  fi
+done
 if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then
   plutil -replace CFBundleDisplayName -string "Lab Kilit Mobil" ios/Runner/Info.plist
   plutil -replace CFBundleName -string "Lab Kilit" ios/Runner/Info.plist
