@@ -1121,6 +1121,7 @@ class _GenelAyarlarFormState extends State<GenelAyarlarForm> {
   Widget build(BuildContext context) {
     final times = _times;
     final idle = (_s['idle_minutes'] as num?)?.toInt() ?? 20;
+    final lastDelay = ((_s['last_lesson_shutdown_delay'] as num?)?.toInt() ?? 0).clamp(0, 120);
     return Scaffold(
       appBar: AppBar(title: const Text('Genel ayarlar'), actions: [TextButton(onPressed: _save, child: const Text('Kaydet'))]),
       body: ListView(padding: const EdgeInsets.all(8), children: [
@@ -1166,6 +1167,23 @@ class _GenelAyarlarFormState extends State<GenelAyarlarForm> {
               times[i]['enabled'] = v;
               _s['shutdown_times'] = times;
             }),
+          ),
+        SwitchListTile(
+          title: const Text('Günün son dersi bitince kapansın'),
+          subtitle: Text(lastDelay == 0
+              ? 'Son ders biter bitmez (bilgisayarlar yönetim bağlantısı olmadan da uygular)'
+              : 'Son ders bitiminden $lastDelay dakika sonra'),
+          value: _s['shutdown_after_last_lesson'] == true,
+          onChanged: (v) => setState(() => _s['shutdown_after_last_lesson'] = v),
+        ),
+        if (_s['shutdown_after_last_lesson'] == true)
+          Slider(
+            value: lastDelay.toDouble(),
+            min: 0,
+            max: 120,
+            divisions: 24,
+            label: '$lastDelay dk',
+            onChanged: (v) => setState(() => _s['last_lesson_shutdown_delay'] = v.round()),
           ),
         const Divider(),
         Padding(

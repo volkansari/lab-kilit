@@ -19,7 +19,7 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 - **Bildirimler:** Kilidi açık bilgisayarlarda açılan pencere. Boyut (800x600 / 1024x768 / tam ekran) seçilebilir. "Öğretmen onaylasın" seçeneğiyle onaylayanlar panelde listelenir.
 - **Medya:** Kilit ekranında tam ekran **resim ve video gösterisi** (dijital pano). PNG, JPG, hareketli GIF, BMP, WEBP ve MP4, WEBM, MKV, AVI, MOV, WMV, MPG desteklenir. Her öğe için sınıf seçilebilir, resimlerin ekranda kalma süresi ayarlanır, sıra değiştirilebilir. Bkz. [Kilit ekranında resim ve video](#kilit-ekranında-resim-ve-video).
 - **Ayarlar:**
-  - *Genel:* X dakika anahtar kullanılmazsa kapanma, günde 3 otomatik kapanma saati, açılışta kilitli başlama, ders bitiminde (teneffüste) otomatik kilitleme, USB çıkarılınca kilitleme, kilitliyken Görev Yöneticisini engelleme, öğrenciler arası dosya gönderimine izin.
+  - *Genel:* X dakika anahtar kullanılmazsa kapanma, günde 3 otomatik kapanma saati, **günün son dersi bitince (isteğe bağlı birkaç dakika sonra) kapanma** (öğrenci bilgisayarı kendi ders programıyla, yönetim bağlantısı olmadan da uygular), açılışta kilitli başlama, ders bitiminde (teneffüste) otomatik kilitleme, USB çıkarılınca kilitleme, kilitliyken Görev Yöneticisini engelleme, öğrenciler arası dosya gönderimine izin.
   - *Kilit Ekranı:* Mesaj, arka plan rengi, saat, ders durumu ve duyuru gösterimi (önizlemeli).
   - *Engellenenler:* Çalışması yasaklanan programlar (ör. `steam.exe`). İstemciler bu programları 3 saniyede bir kontrol edip kapatır.
   - *Gruplar:* Sınıflar (10-A, 11-B…). Duyuru, bildirim ve komutlar gruba hedeflenebilir.

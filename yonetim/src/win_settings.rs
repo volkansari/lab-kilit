@@ -145,6 +145,22 @@ impl SettingsWin {
                     });
                 });
             }
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.s.shutdown_after_last_lesson, "Günün son dersi bitince");
+                ui.add_enabled_ui(self.s.shutdown_after_last_lesson, |ui| {
+                    ui.add(egui::DragValue::new(&mut self.s.last_lesson_shutdown_delay).range(0..=120));
+                    ui.label("dakika sonra kapansın.");
+                });
+            });
+            let last = lock(sh).data.lessons.iter().map(|l| l.end_min).max();
+            ui.weak(match last {
+                Some(m) => format!(
+                    "Son ders {:02}:{:02}'da bitiyor (ders programından). Bilgisayarlar bunu yönetim bağlantısı olmadan da uygular.",
+                    m / 60,
+                    m % 60
+                ),
+                None => "Ders programı boş; son ders saati ders programından alınır.".to_string(),
+            });
             ui.weak("Zamanlanmış kapanmada öğrencilere 1 dakika önceden uyarı gösterilir.");
         });
         section(ui, "Kilitleme", |ui| {

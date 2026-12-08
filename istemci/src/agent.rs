@@ -1366,6 +1366,12 @@ fn tick(me: &AgentRef, sys: &mut System, counter: u64) {
                     }
                 }
                 let lessons = a.lessons();
+                // Son ders bitince kapanma: ders programı ve ayar istemcide saklıdır, yönetim
+                // bağlantısı olmadan da uygulanır.
+                if settings.last_lesson_shutdown_minute(&lessons) == Some(minute) {
+                    a.log("Günün son dersi bitti, bilgisayar kapatılıyor");
+                    platform::scheduled_shutdown();
+                }
                 let ends = lessons.iter().any(|l| l.end_min == minute);
                 let starts = lessons.iter().any(|l| l.start_min == minute);
                 if (settings.bell_at_lesson_end && ends) || (settings.bell_at_lesson_start && starts) {

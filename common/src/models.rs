@@ -157,6 +157,11 @@ pub struct Settings {
     pub idle_action: IdleAction,
     /// Günlük otomatik kapanma saatleri.
     pub shutdown_times: Vec<ShutdownTime>,
+    /// Günün son dersi bitince bilgisayar kapansın (istemci kendi ders programıyla, yönetim
+    /// bağlantısı olmadan da uygular).
+    pub shutdown_after_last_lesson: bool,
+    /// Son ders bitiminden kaç dakika sonra kapansın (0–120).
+    pub last_lesson_shutdown_delay: u32,
     /// Bilgisayar açıldığında (istemci başladığında) kilitli başlasın.
     pub lock_on_start: bool,
     /// Her ders bitiminde (teneffüste) kilitlensin.
@@ -190,6 +195,16 @@ const OLD_LOCK_MESSAGE: &str =
     "Bu bilgisayar kilitlidir. Kullanmak için öğretmen şifresini girin veya USB anahtarı takın.";
 
 impl Settings {
+    /// "Son ders bitince kapan" açıksa kapanmanın başlayacağı an (gün içindeki dakika).
+    /// Ders programı boşsa `None`.
+    pub fn last_lesson_shutdown_minute(&self, lessons: &[Lesson]) -> Option<u32> {
+        if !self.shutdown_after_last_lesson {
+            return None;
+        }
+        let last = lessons.iter().map(|l| l.end_min).max()?;
+        Some((last + self.last_lesson_shutdown_delay.min(120)) % (24 * 60))
+    }
+
     /// Eski sürümlerden kalan kayıtlı ayarları günceller. Değişiklik olduysa `true` döner.
     pub fn migrate(&mut self) -> bool {
         if self.lock_message.trim() == OLD_LOCK_MESSAGE {
@@ -210,6 +225,8 @@ impl Default for Settings {
                 ShutdownTime { enabled: false, hour: 17, minute: 30 },
                 ShutdownTime { enabled: false, hour: 17, minute: 30 },
             ],
+            shutdown_after_last_lesson: false,
+            last_lesson_shutdown_delay: 0,
             lock_on_start: true,
             lock_at_lesson_end: false,
             lock_on_usb_removal: true,
@@ -440,6 +457,24 @@ mod tests {
 #[cfg(test)]
 mod settings_migrate_tests {
     use super::*;
+
+    #[test]
+    fn last_lesson_shutdown() {
+        let lessons = [Lesson::new(8 * 60 + 30, 9 * 60 + 10), Lesson::new(15 * 60 + 20, 16 * 60), Lesson::new(9 * 60 + 20, 10 * 60)];
+        let mut s = Settings::default();
+        assert_eq!(s.last_lesson_shutdown_minute(&lessons), None);
+        s.shutdown_after_last_lesson = true;
+        assert_eq!(s.last_lesson_shutdown_minute(&lessons), Some(16 * 60));
+        s.last_lesson_shutdown_delay = 15;
+        assert_eq!(s.last_lesson_shutdown_minute(&lessons), Some(16 * 60 + 15));
+        assert_eq!(s.last_lesson_shutdown_minute(&[]), None);
+        // Gece yarısını geçerse ertesi günün dakikası
+        s.last_lesson_shutdown_delay = 500;
+        assert_eq!(s.last_lesson_shutdown_minute(&[Lesson::new(23 * 60, 23 * 60 + 30)]), Some(90));
+        // Eski ayar dosyasında alan yoksa kapalıdır.
+        let old: Settings = serde_json::from_str(r#"{"idle_minutes":10}"#).unwrap();
+        assert!(!old.shutdown_after_last_lesson);
+    }
 
     #[test]
     fn replaces_old_default_lock_message() {
