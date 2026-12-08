@@ -4,12 +4,16 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Align, Layout, RichText};
 use lab_common::kurulum::{
-    linux_install_script, linux_uninstall_script, windows_install_script, windows_uninstall_script,
+    linux_install_script, linux_setup_install_script, linux_setup_uninstall_script, linux_uninstall_script,
+    windows_install_script, windows_setup_install_script, windows_setup_uninstall_script, windows_uninstall_script,
     KurulumAyarlari, KURULUM_FILE,
 };
+use lab_common::release::{package_label, PACKAGE_PLATFORMS};
 use lab_common::protocol::{KeyPackage, KEY_PACKAGE_FILE};
 use lab_common::util::{open_path, save_json};
 use lab_common::{DISCOVERY_PORT, SERVER_FILE_PORT, SERVER_PORT};
@@ -42,6 +46,16 @@ pub struct SetupWin {
     no_keys: bool,
     sh: Option<SharedRef>,
     msg: Option<(bool, String)>,
+    /// Öğrenci bilgisayarlarının işletim sistemi (`release::PACKAGE_PLATFORMS`)
+    platform: String,
+    /// Kurulum programı indirilirken: ilerleme yazısı ve sonuç
+    progress: Arc<Mutex<String>>,
+    job: Option<Receiver<Result<PathBuf, String>>>,
+}
+
+/// Panelin kendi işletim sistemi; paket bu sistem içinse yanındaki istemci programı kullanılır.
+fn own_platform() -> String {
+    lab_common::release::platform()
 }
 
 impl SetupWin {
@@ -50,6 +64,10 @@ impl SetupWin {
         self.groups = lock(sh).data.groups.clone();
         if self.client_exe.is_none() {
             self.client_exe = find_client_exe();
+        }
+        if self.platform.is_empty() {
+            let own = own_platform();
+            self.platform = if PACKAGE_PLATFORMS.contains(&own.as_str()) { own } else { PACKAGE_PLATFORMS[0].to_string() };
         }
         self.msg = None;
         self.open = true;
@@ -82,9 +100,22 @@ impl SetupWin {
     fn package_section(&mut self, ui: &mut egui::Ui) {
         section(ui, "📦 Öğrenci bilgisayarı kurulum paketi", |ui| {
             ui.weak(
-                "Seçtiğiniz klasöre istemci programı, ayar dosyası ve kurulum betiği içeren bir paket oluşturur. \
-                 Paketi USB belleğe kopyalayıp her öğrenci bilgisayarında kur.bat dosyasını yönetici olarak çalıştırın.",
+                "Seçtiğiniz klasöre, seçilen işletim sistemine uygun istemci kurulumu, ayar dosyası ve kurulum betiği \
+                 içeren bir paket oluşturur. Paketi USB belleğe kopyalayıp her öğrenci bilgisayarında çalıştırın \
+                 (Windows: kur.bat, yönetici olarak; Linux: sudo sh kur.sh).",
             );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("İşletim sistemi:");
+                egui::ComboBox::from_id_salt("setup_platform")
+                    .selected_text(package_label(&self.platform))
+                    .width(330.0)
+                    .show_ui(ui, |ui| {
+                        for p in PACKAGE_PLATFORMS {
+                            ui.selectable_value(&mut self.platform, p.to_string(), package_label(p));
+                        }
+                    });
+            });
             ui.add_space(4.0);
             ui.label("Yönetim bilgisayarının adresi:");
             ui.radio_value(&mut self.mode, ServerMode::Auto, "Ağda otomatik bulunsun (aynı alt ağ için önerilir)");
@@ -110,18 +141,25 @@ impl SetupWin {
                     });
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("İstemci programı:");
-                match &self.client_exe {
-                    Some(p) => ui.monospace(p.display().to_string()),
-                    None => ui.colored_label(egui::Color32::from_rgb(190, 40, 40), "bulunamadı"),
-                };
-                if ui.button("Seç…").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().set_title("lab-istemci programını seçin").pick_file() {
-                        self.client_exe = Some(p);
+            if self.local_build() {
+                ui.horizontal(|ui| {
+                    ui.label("İstemci programı:");
+                    match &self.client_exe {
+                        Some(p) => ui.monospace(p.display().to_string()),
+                        None => ui.colored_label(egui::Color32::from_rgb(190, 40, 40), "bulunamadı"),
+                    };
+                    if ui.button("Seç…").clicked() {
+                        if let Some(p) = rfd::FileDialog::new().set_title("lab-istemci programını seçin").pick_file() {
+                            self.client_exe = Some(p);
+                        }
                     }
-                }
-            });
+                });
+            } else {
+                let name = lab_common::release::setup_files(lab_common::VERSION, &self.platform).map(|f| f.file).unwrap_or_default();
+                ui.weak(format!(
+                    "Kurulum programı ({name}) GitHub'dan indirilir ve imzası doğrulanır (internet gerekir; bir kez indirilir)."
+                ));
+            }
             ui.horizontal(|ui| {
                 ui.label("Hedef klasör:");
                 match &self.target {
@@ -149,12 +187,17 @@ impl SetupWin {
                 ui.weak("Bilgisayar, yönetime ilk bağlanana kadar kilitlenmez (kilidi açacak anahtar yoktur).");
             }
             ui.add_space(6.0);
+            self.poll_job();
             ui.horizontal(|ui| {
-                let ready = self.client_exe.is_some() && self.target.is_some();
+                let busy = self.job.is_some();
+                let ready = (!self.local_build() || self.client_exe.is_some()) && self.target.is_some() && !busy;
                 if ui.add_enabled(ready, egui::Button::new("📦 Paketi oluştur")).clicked() {
-                    self.create_package();
+                    self.create_package(ui.ctx());
                 }
-                if let Some(p) = &self.last_package {
+                if busy {
+                    ui.spinner();
+                    ui.label(self.progress.lock().map(|s| s.clone()).unwrap_or_default());
+                } else if let Some(p) = &self.last_package {
                     if ui.button("📂 Klasörü aç").clicked() {
                         open_path(p);
                     }
@@ -163,8 +206,31 @@ impl SetupWin {
         });
     }
 
-    fn create_package(&mut self) {
-        let (Some(exe), Some(target)) = (self.client_exe.clone(), self.target.clone()) else {
+    /// Paket panelin kendi işletim sistemi için mi (yanındaki istemci programıyla, internetsiz)?
+    /// Kendi sisteminde istemci programı bulunamazsa kurulum programı indirilir.
+    fn local_build(&self) -> bool {
+        self.platform == own_platform() && self.client_exe.is_some()
+    }
+
+    fn poll_job(&mut self) {
+        let Some(rx) = &self.job else { return };
+        match rx.try_recv() {
+            Ok(Ok(dir)) => {
+                self.msg = Some((true, format!("Paket oluşturuldu: {}", dir.display())));
+                self.last_package = Some(dir);
+                self.job = None;
+            }
+            Ok(Err(e)) => {
+                self.msg = Some((false, format!("Paket oluşturulamadı: {e}")));
+                self.job = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => self.job = None,
+        }
+    }
+
+    fn create_package(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.target.clone() else {
             return;
         };
         if self.mode == ServerMode::Custom && self.custom_server.trim().is_empty() {
@@ -187,13 +253,38 @@ impl SetupWin {
             }
             p
         };
-        match build_package(&target.join(name), &exe, &k, &keys) {
-            Ok(dir) => {
-                self.msg = Some((true, format!("Paket oluşturuldu: {}", dir.display())));
-                self.last_package = Some(dir);
+        let dir = target.join(name);
+        if self.local_build() {
+            let Some(exe) = self.client_exe.clone() else { return };
+            match build_package(&dir, &exe, &k, &keys) {
+                Ok(dir) => {
+                    self.msg = Some((true, format!("Paket oluşturuldu: {}", dir.display())));
+                    self.last_package = Some(dir);
+                }
+                Err(e) => self.msg = Some((false, format!("Paket oluşturulamadı: {e}"))),
             }
-            Err(e) => self.msg = Some((false, format!("Paket oluşturulamadı: {e}"))),
+            return;
         }
+        // Başka işletim sistemi: resmi kurulum programı arka planda indirilip doğrulanır.
+        let platform = self.platform.clone();
+        let progress = self.progress.clone();
+        *progress.lock().unwrap_or_else(|e| e.into_inner()) = "Hazırlanıyor…".into();
+        let (tx, rx) = mpsc::channel();
+        self.job = Some(rx);
+        self.msg = None;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let report = |s: String| {
+                *progress.lock().unwrap_or_else(|e| e.into_inner()) = s;
+                ctx.request_repaint();
+            };
+            let res = crate::update::download_setup(&platform, &report).and_then(|setup| {
+                report("Paket yazılıyor…".into());
+                build_installer_package(&dir, &platform, &setup, &k, &keys).map_err(|e| e.to_string())
+            });
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
     }
 
     fn silent_section(&mut self, ui: &mut egui::Ui) {
@@ -204,42 +295,41 @@ impl SetupWin {
                  Yukarıda paket oluşturduysanız, paketteki anahtarlar.lkp da komuta eklenir (panel anahtarı ve \
                  kilit açma anahtarları; dosyanın yolunu öğrenci bilgisayarından erişilecek yere göre düzeltin):",
             );
-            ui.label("Windows (LabKilit-Setup.exe):");
-            let mut cmd = String::from("LabKilit-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci");
+            let setup = lab_common::release::setup_files(lab_common::VERSION, &self.platform)
+                .map(|f| f.file)
+                .unwrap_or_else(|| "LabKilit-Setup.exe".into());
+            ui.label(format!("{} ({setup}):", package_label(&self.platform)));
             let server = self.server();
-            if !server.is_empty() {
-                cmd.push_str(&format!(" /SUNUCU={server}"));
-            }
-            if !self.group.is_empty() {
-                cmd.push_str(&format!(" /GRUP=\"{}\"", self.group));
-            }
             let key_file = self.last_package.as_ref().map(|p| p.join(KEY_PACKAGE_FILE).display().to_string());
-            if let Some(f) = &key_file {
-                cmd.push_str(&format!(" /ANAHTARLAR=\"{f}\""));
-            }
+            let cmd = if self.platform.starts_with("windows") {
+                let mut cmd = format!("{setup} /VERYSILENT /SUPPRESSMSGBOXES /COMPONENTS=istemci");
+                if !server.is_empty() {
+                    cmd.push_str(&format!(" /SUNUCU={server}"));
+                }
+                if !self.group.is_empty() {
+                    cmd.push_str(&format!(" /GRUP=\"{}\"", self.group));
+                }
+                if let Some(f) = &key_file {
+                    cmd.push_str(&format!(" /ANAHTARLAR=\"{f}\""));
+                }
+                cmd
+            } else {
+                let mut cmd = format!("sudo sh {setup} --ogrenci --sessiz");
+                if !server.is_empty() {
+                    cmd.push_str(&format!(" --sunucu {server}"));
+                }
+                if !self.group.is_empty() {
+                    cmd.push_str(&format!(" --grup \"{}\"", self.group));
+                }
+                if key_file.is_some() {
+                    cmd.push_str(&format!(" --anahtarlar /media/usb/{KEY_PACKAGE_FILE}"));
+                }
+                cmd
+            };
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut cmd.as_str()).code_editor().desired_width(470.0));
                 if ui.button("📋 Kopyala").clicked() {
                     ui.ctx().copy_text(cmd.clone());
-                    self.msg = Some((true, "Komut panoya kopyalandı.".into()));
-                }
-            });
-            ui.add_space(4.0);
-            ui.label("Debian / Ubuntu (LabKilit-Setup-…-amd64.run), Pardus 23 / Debian 12 (LabKilit-Setup-…-pardus23-amd64.run):");
-            let mut linux = String::from("sudo sh LabKilit-Setup-amd64.run --ogrenci --sessiz");
-            if !server.is_empty() {
-                linux.push_str(&format!(" --sunucu {server}"));
-            }
-            if !self.group.is_empty() {
-                linux.push_str(&format!(" --grup \"{}\"", self.group));
-            }
-            if key_file.is_some() {
-                linux.push_str(&format!(" --anahtarlar /media/usb/{KEY_PACKAGE_FILE}"));
-            }
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut linux.as_str()).code_editor().desired_width(470.0));
-                if ui.button("📋 Kopyala").clicked() {
-                    ui.ctx().copy_text(linux.clone());
                     self.msg = Some((true, "Komut panoya kopyalandı.".into()));
                 }
             });
@@ -320,6 +410,39 @@ pub fn build_package(dir: &Path, client_exe: &Path, k: &KurulumAyarlari, keys: &
     Ok(dir.to_path_buf())
 }
 
+/// Başka işletim sistemi için kurulum paketi: resmi kurulum programı (`setup`, doğrulanmış),
+/// şifreli anahtar dosyası ve onu sessiz kurulumla çalıştıran betikler `dir` klasörüne yazılır.
+pub fn build_installer_package(dir: &Path, platform: &str, setup: &Path, k: &KurulumAyarlari, keys: &KeyPackage) -> io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let name = setup.file_name().and_then(|n| n.to_str()).ok_or_else(|| io::Error::other("kurulum dosyasının adı okunamadı"))?;
+    fs::copy(setup, dir.join(name))?;
+    save_json(&dir.join(KURULUM_FILE), k)?;
+    fs::write(dir.join(KEY_PACKAGE_FILE), keys.seal().map_err(io::Error::other)?)?;
+    let windows = platform.starts_with("windows");
+    if windows {
+        fs::write(dir.join("kur.bat"), windows_setup_install_script(name, k, KEY_PACKAGE_FILE))?;
+        fs::write(dir.join("kaldir.bat"), windows_setup_uninstall_script())?;
+    } else {
+        fs::write(dir.join("kur.sh"), linux_setup_install_script(name, k, KEY_PACKAGE_FILE))?;
+        fs::write(dir.join("kaldir.sh"), linux_setup_uninstall_script(name))?;
+    }
+    let server = if k.server.is_empty() { "ağda otomatik bulunur".to_string() } else { k.server.clone() };
+    let group = if k.group.is_empty() { "-".to_string() } else { k.group.clone() };
+    let how = if windows {
+        "Her öğrenci bilgisayarında kur.bat dosyasına sağ tıklayıp \"Yönetici olarak çalıştır\" seçin.\r\n\
+         Kaldırmak için kaldir.bat dosyasını aynı şekilde çalıştırın."
+    } else {
+        "Her öğrenci bilgisayarında: sudo sh kur.sh\nKaldırmak için: sudo sh kaldir.sh"
+    };
+    let nl = if windows { "\r\n" } else { "\n" };
+    let readme = format!(
+        "Lab Kilit - Öğrenci bilgisayarı kurulum paketi{nl}{nl}İşletim sistemi: {}{nl}Sunucu: {server}{nl}Grup: {group}{nl}{nl}{how}{nl}",
+        package_label(platform)
+    );
+    fs::write(dir.join("BENIOKU.txt"), readme)?;
+    Ok(dir.to_path_buf())
+}
+
 /// Yönetim bilgisayarı için güvenlik duvarı kurallarını yönetici onayıyla ekler.
 fn add_server_firewall_rules() -> Result<(), String> {
     #[cfg(windows)]
@@ -377,6 +500,29 @@ mod tests {
         assert!(out.join("kaldir.bat").is_file());
         let back: KurulumAyarlari = lab_common::util::load_json(&out.join(KURULUM_FILE)).unwrap();
         assert_eq!(back, k);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn installer_package_for_other_os() {
+        let base = std::env::temp_dir().join(format!("labkilit-paket-kurulum-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let k = KurulumAyarlari { server: "192.168.7.252".into(), group: "10-A".into() };
+        let keys = KeyPackage { panel_pub: vec![9; 32], ..Default::default() };
+        let run = base.join("LabKilit-Setup-1.10.0-pardus23-amd64.run");
+        fs::write(&run, b"#!/bin/sh").unwrap();
+        let out = build_installer_package(&base.join("linux"), "linux-x86_64-pardus23", &run, &k, &keys).unwrap();
+        assert_eq!(fs::read(out.join("LabKilit-Setup-1.10.0-pardus23-amd64.run")).unwrap(), b"#!/bin/sh");
+        let kur = fs::read_to_string(out.join("kur.sh")).unwrap();
+        assert!(kur.contains("LabKilit-Setup-1.10.0-pardus23-amd64.run\" --ogrenci --sessiz --sunucu '192.168.7.252'"));
+        assert!(out.join("kaldir.sh").is_file() && !out.join("kur.bat").exists());
+        assert_eq!(KeyPackage::open(&fs::read(out.join(KEY_PACKAGE_FILE)).unwrap()).unwrap(), keys);
+        let exe = base.join("LabKilit-Setup-1.10.0-x86.exe");
+        fs::write(&exe, b"MZ").unwrap();
+        let out = build_installer_package(&base.join("win"), "windows-x86", &exe, &k, &keys).unwrap();
+        assert!(fs::read_to_string(out.join("kur.bat")).unwrap().contains("LabKilit-Setup-1.10.0-x86.exe\" /VERYSILENT"));
+        assert!(out.join("kaldir.bat").is_file() && !out.join("lab-istemci.exe").exists());
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -1037,12 +1037,46 @@ fn handle_ctrl(me: AgentRef, mut stream: TcpStream) {
     let _ = write_frame(&mut stream, &resp);
 }
 
+/// Geniş arama (diğer IP gruplarını tek tek sorma) en fazla bu aralıkla yapılır.
+const WIDE_SCAN_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// Yönetim panelini ağda arar: önce yayın, kartların ağları ve son bilinen adres; bulunamazsa
+/// (seyrek olarak) diğer IP grupları (bkz. `discovery`).
+fn find_server(me: &AgentRef, next_wide: &mut Instant) -> Option<String> {
+    let (local, last) = {
+        let a = lock(me);
+        let local: Vec<(std::net::Ipv4Addr, u8)> =
+            a.nics.iter().filter_map(|n| Some((n.ipv4.parse().ok()?, n.prefix))).collect();
+        (local, a.cfg.last_server.parse::<std::net::Ipv4Addr>().ok())
+    };
+    let mut targets: Vec<std::net::Ipv4Addr> = local.iter().filter_map(|(ip, p)| lab_common::wol::directed_broadcast(*ip, *p)).collect();
+    targets.extend(last);
+    if let Some(ip) = discovery::discover(Duration::from_secs(3), &targets) {
+        return Some(ip.to_string());
+    }
+    if Instant::now() < *next_wide {
+        return None;
+    }
+    *next_wide = Instant::now() + WIDE_SCAN_EVERY;
+    let nets = discovery::wide_networks(&local);
+    eprintln!("[lab-istemci] Yönetim paneli yerel ağda bulunamadı; diğer IP grupları taranıyor ({} ağ)", nets.len());
+    let found = discovery::scan(&nets);
+    if let Some(ip) = found {
+        lock(me).log(format!("Yönetim paneli başka bir IP grubunda bulundu: {ip}"));
+    }
+    found.map(|ip| ip.to_string())
+}
+
 fn net_loop(me: AgentRef) {
+    // İlk geniş arama biraz beklenir ve bilgisayarlar arasında dağıtılır (hepsi aynı anda taramasın).
+    let spread = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
+    let mut next_wide = Instant::now() + Duration::from_secs(20 + u64::from(spread % 60));
     loop {
         let server = lock(&me).cfg.server.clone();
-        let addr = if server.trim().is_empty() {
-            match discovery::discover(Duration::from_secs(3)) {
-                Some(ip) => ip.to_string(),
+        let found = server.trim().is_empty();
+        let addr = if found {
+            match find_server(&me, &mut next_wide) {
+                Some(ip) => ip,
                 None => {
                     thread::sleep(Duration::from_secs(3));
                     continue;
@@ -1054,6 +1088,13 @@ fn net_loop(me: AgentRef) {
         match connect(&addr, SERVER_PORT, Duration::from_secs(5)) {
             Ok(stream) => {
                 eprintln!("[lab-istemci] Sunucuya bağlanıldı: {addr}");
+                if found {
+                    let mut a = lock(&me);
+                    if a.cfg.last_server != addr {
+                        a.cfg.last_server = addr.clone();
+                        a.cfg.save();
+                    }
+                }
                 let _ = session(&me, stream);
                 let mut a = lock(&me);
                 a.to_server = None;

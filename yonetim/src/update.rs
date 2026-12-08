@@ -51,6 +51,7 @@ struct GhAsset {
 
 #[allow(unused_imports)]
 pub use lab_common::release::{is_newer, parse_version, sum_for};
+use lab_common::release::ClientFiles;
 
 /// Bu bilgisayar için indirilecek dosyalar ve doğrulama listesi.
 #[derive(Debug, PartialEq)]
@@ -175,7 +176,6 @@ fn download_small(asset: &GhAsset) -> Result<Vec<u8>, String> {
 pub fn prepare_client_files(version: &str, platforms: &[String], progress: &dyn Fn(String)) -> Result<(), String> {
     progress(format!("GitHub'da v{version} aranıyor…"));
     let rel = fetch_release(&format!("{TAG_API_URL}{version}"))?;
-    let find = |name: &str| rel.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("Sürümde {name} dosyası yok."));
     let dir = dist_dir();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // Eski sürümlerin büyük dosyaları silinir (listeler ve imzalar her seferinde yeniden indirilir).
@@ -189,37 +189,62 @@ pub fn prepare_client_files(version: &str, platforms: &[String], progress: &dyn 
     let mut seen = std::collections::BTreeSet::new();
     for platform in platforms {
         let Some(files) = lab_common::release::client_files(version, platform) else { continue };
-        if !seen.insert(files.file.clone()) {
-            continue;
+        if seen.insert(files.file.clone()) {
+            fetch_verified(&rel, &files, &dir, progress)?;
         }
-        let sums = download_small(find(&files.sums)?)?;
-        let sig = download_small(find(&files.sig())?)
-            .map_err(|e| format!("{e} (imzalı sürümler 1.6.0 ile başlar)"))?;
-        if !lab_common::sign::verify_release(&sums, &sig) {
-            return Err(format!("{} imzası doğrulanamadı.", files.sums));
-        }
-        let want = sum_for(&String::from_utf8_lossy(&sums), &files.file)
-            .ok_or_else(|| format!("{} doğrulama listesinde yok.", files.file))?;
-        let path = dir.join(&files.file);
-        if sha256_file(&path).as_deref() != Some(want.as_str()) {
-            let asset = find(&files.file)?;
-            progress(format!("{} indiriliyor ({})…", files.file, lab_common::util::human_size(asset.size)));
-            let resp = agent().get(&asset.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {}", files.file, crate::http::describe(&e)))?;
-            let part = dir.join(format!("{}.part", files.file));
-            let mut w = BufWriter::new(File::create(&part).map_err(|e| e.to_string())?);
-            std::io::copy(&mut resp.into_reader(), &mut w).map_err(|e| format!("{} indirilirken bağlantı kesildi: {e}", files.file))?;
-            w.flush().map_err(|e| e.to_string())?;
-            drop(w);
-            if sha256_file(&part).as_deref() != Some(want.as_str()) {
-                let _ = fs::remove_file(&part);
-                return Err(format!("{} doğrulanamadı (SHA-256 uyuşmuyor).", files.file));
-            }
-            fs::rename(&part, &path).map_err(|e| e.to_string())?;
-        }
-        fs::write(dir.join(&files.sums), &sums).map_err(|e| e.to_string())?;
-        fs::write(dir.join(files.sig()), &sig).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// `files.file` dosyasını sürümden `dir` klasörüne indirir (zaten doğruysa indirmez) ve imzalı
+/// SHA-256 listesiyle doğrular; liste ve imzası da yanına yazılır.
+fn fetch_verified(rel: &GhRelease, files: &ClientFiles, dir: &Path, progress: &dyn Fn(String)) -> Result<PathBuf, String> {
+    let find = |name: &str| rel.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("Sürümde {name} dosyası yok."));
+    let sums = download_small(find(&files.sums)?)?;
+    let sig = download_small(find(&files.sig())?).map_err(|e| format!("{e} (imzalı sürümler 1.6.0 ile başlar)"))?;
+    if !lab_common::sign::verify_release(&sums, &sig) {
+        return Err(format!("{} imzası doğrulanamadı.", files.sums));
+    }
+    let want = sum_for(&String::from_utf8_lossy(&sums), &files.file).ok_or_else(|| format!("{} doğrulama listesinde yok.", files.file))?;
+    let path = dir.join(&files.file);
+    if sha256_file(&path).as_deref() != Some(want.as_str()) {
+        let asset = find(&files.file)?;
+        progress(format!("{} indiriliyor ({})…", files.file, lab_common::util::human_size(asset.size)));
+        let resp = agent().get(&asset.browser_download_url).call().map_err(|e| format!("{} indirilemedi: {}", files.file, crate::http::describe(&e)))?;
+        let part = dir.join(format!("{}.part", files.file));
+        let mut w = BufWriter::new(File::create(&part).map_err(|e| e.to_string())?);
+        std::io::copy(&mut resp.into_reader(), &mut w).map_err(|e| format!("{} indirilirken bağlantı kesildi: {e}", files.file))?;
+        w.flush().map_err(|e| e.to_string())?;
+        drop(w);
+        if sha256_file(&part).as_deref() != Some(want.as_str()) {
+            let _ = fs::remove_file(&part);
+            return Err(format!("{} doğrulanamadı (SHA-256 uyuşmuyor).", files.file));
+        }
+        fs::rename(&part, &path).map_err(|e| e.to_string())?;
+    }
+    fs::write(dir.join(&files.sums), &sums).map_err(|e| e.to_string())?;
+    fs::write(dir.join(files.sig()), &sig).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Kurulum paketi için `platform`a uygun tam kurulum programını (bu panelin sürümü) GitHub'dan
+/// indirir ve doğrular. İndirilenler saklanır; aynı dosya bir daha indirilmez.
+pub fn download_setup(platform: &str, progress: &dyn Fn(String)) -> Result<PathBuf, String> {
+    let files = lab_common::release::setup_files(VERSION, platform).ok_or("Bu işletim sistemi için kurulum yok.")?;
+    let dir = lab_common::util::data_dir().join("kurulum-indirilen");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Başka sürümlerin dosyaları silinir.
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("LabKilit-Setup-") && !name.contains(VERSION) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    progress(format!("GitHub'da v{VERSION} aranıyor…"));
+    let rel = fetch_release(&format!("{TAG_API_URL}{VERSION}"))?;
+    fetch_verified(&rel, &files, &dir, progress)
 }
 
 /// GitHub'daki son sürümü denetler; bu sürümden yeniyse döndürür.
@@ -606,6 +631,13 @@ mod tests {
             let p = plan_for(v, os, arch, variant, true).unwrap();
             for f in p.files.iter().chain([&p.sums]) {
                 assert!(names.contains(&f.as_str()), "{f} yok ({os}/{arch}/{variant:?})");
+            }
+        }
+        // Kurulum paketi penceresinin indirdiği tam kurulum programları da sürümde (imzalı listelerle).
+        for p in lab_common::release::PACKAGE_PLATFORMS {
+            let f = lab_common::release::setup_files(v, p).unwrap();
+            for n in [f.file.clone(), f.sums.clone(), f.sig()] {
+                assert!(names.contains(&n.as_str()), "{n} yok ({p})");
             }
         }
     }
