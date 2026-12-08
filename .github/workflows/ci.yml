@@ -235,7 +235,7 @@ jobs:
             echo "Ağ hatası (deneme $n), 60 sn sonra yeniden denenecek"; sleep 60
           done
           if [ "$ok" -ne 1 ]; then
-            msg=$(grep -v "^[[:space:]]*$" build.log | tail -70 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            msg=$(grep -v "^[[:space:]]*$" build.log | grep -vE "Unzipping\.\.\.|Downloading\.\.\." | tail -70 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
             echo "::error title=APK derlenemedi::$msg"
             exit 1
           fi

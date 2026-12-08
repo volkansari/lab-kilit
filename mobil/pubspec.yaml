@@ -16,7 +16,7 @@ dependencies:
   # Mobil bulut (Firebase Realtime Database REST, şifreli kayıtlar, medya yükleme, anahtar QR kodu)
   http: ^1.2.0
   cryptography: ^2.7.0
-  file_picker: ^11.0.3
+  image_picker: ^1.1.2
   qr_flutter: ^4.1.0
 
 dev_dependencies:

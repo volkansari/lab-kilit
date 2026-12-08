@@ -24,6 +24,7 @@ if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then
   plutil -replace CFBundleDisplayName -string "Lab Kilit Mobil" ios/Runner/Info.plist
   plutil -replace CFBundleName -string "Lab Kilit" ios/Runner/Info.plist
   plutil -replace NSCameraUsageDescription -string "Yönetim panelindeki mobil anahtar QR kodunu okutmak için kamera kullanılır." ios/Runner/Info.plist
+  plutil -replace NSPhotoLibraryUsageDescription -string "Kilit ekranında gösterilecek resim ve videoyu seçmek için kullanılır." ios/Runner/Info.plist
 fi
 
 flutter pub get

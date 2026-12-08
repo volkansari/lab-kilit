@@ -8,9 +8,9 @@
 
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'bulut.dart';
@@ -759,22 +759,17 @@ class MedyaView extends StatelessWidget {
   final AdminCtx ctx;
 
   Future<void> _add(BuildContext context) async {
-    final picked = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: [..._imageExt, ..._videoExt],
-      withData: true,
-    );
-    final f = picked?.files.single;
+    // Galeriden resim ya da video (Android, iPhone ve web'de aynı); dosya olduğu gibi yüklenir.
+    final f = await ImagePicker().pickMedia(requestFullMetadata: false);
     if (f == null || !context.mounted) return;
-    final data = f.bytes;
-    if (data == null) {
-      toast(context, 'Dosya okunamadı');
+    final size = await f.length();
+    if (!context.mounted) return;
+    if (size > maxUpload) {
+      toast(context, 'Dosya en fazla 25 MB olabilir (${(size / 1048576).toStringAsFixed(1)} MB)');
       return;
     }
-    if (data.length > maxUpload) {
-      toast(context, 'Dosya en fazla 25 MB olabilir (${(data.length / 1048576).toStringAsFixed(1)} MB)');
-      return;
-    }
+    final data = await f.readAsBytes();
+    if (!context.mounted) return;
     final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
     final video = _videoExt.contains(ext);
     if (!video && !_imageExt.contains(ext)) {
