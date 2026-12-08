@@ -10,6 +10,39 @@ Okul bilgisayar laboratuvarları ve akıllı tahtalar için kilit ve uzaktan yö
 | `lab-yonetim` | Öğretmen / yönetim bilgisayarı | Bilgisayarları listeler, kilitler, açar, mesaj, dosya ve komut gönderir; anahtar, duyuru, bildirim ve ayarları yönetir |
 | `lab-istemci` | Her öğrenci bilgisayarı | Arka planda çalışır; kilit ekranını gösterir, komutları uygular, dosya alır ve gönderir |
 
+Tanıtım sitesi: <https://volkansari.github.io/lab-kilit/>
+
+## Ekran görüntüleri
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı"><br><b>Yönetim paneli:</b> araç çubuğu, toplu işlemler ve canlı ekran önizlemeli bilgisayar kartları. Karta çift tıklayınca uzak masaüstü açılır.</td>
+<td width="50%"><img src="docs/img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı"><br><b>Kilit ekranı:</b> saat, ders durumu, duyurular ve Lab Kilit Mobil kodu ile kilit açma.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/img/uzak-masaustu-drive.jpg" alt="Uzak masaüstü penceresi; Google Drive'dan gelen dosya bildirimi"><br><b>Uzak masaüstü:</b> öğrenci ekranını izleyin, fare ve klavyeyle kontrol edin. Öğretmenin Google Drive'daki sınıf klasörüne yüklediği dosya öğrenci bilgisayarına kendiliğinden iner.</td>
+</tr>
+<tr>
+<td><img src="docs/img/kilit-acik-ders-sayaci.jpg" alt="Kilidi açılmış Pardus masaüstü; sağ üstte ders sayacı"><br><b>Kilit açıldıktan sonra:</b> sağ üstte dersin bitimine kalan süre görünür.</td>
+<td><img src="docs/img/kilit-ekrani-medya-gosterisi.jpg" alt="Kilitli bilgisayarda tam ekran resim"><br><b>Kilit ekranı medyası:</b> kilitliyken resim ve videolar tam ekran döner; bir tuşa basınca ya da dokununca kod kartı açılır.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/img/google-drive-paylasimi.png" alt="Google Drive Paylaşımı penceresi"><br><b>Google Drive paylaşımı:</b> okulun Google hesabını bağlayın, sınıf klasörlerini oluşturun, öğretmenlere yükleme yetkisi verin.</td>
+</tr>
+<tr>
+<td><img src="docs/img/kontrol.png" alt="Kontrol penceresi"><br><b>Kontrol:</b> kilitleme, mesaj, program açma, güç komutları, uzak masaüstü ve olay günlüğü.</td>
+<td><img src="docs/img/bildirim.png" alt="Öğrenci bilgisayarında bildirim"><br><b>Bildirim:</b> "Okudum, onaylıyorum" ile kimin okuduğu panele bildirilir.</td>
+</tr>
+<tr>
+<td><img src="docs/img/dosya-transferi.png" alt="Dosya Transferi penceresi"><br><b>Dosya transferi:</b> seçili bilgisayarlara, bir gruba ya da herkese dosya gönderin; öğrencilerden gelenleri toplayın.</td>
+<td><img src="docs/img/ogrenci-dosya-gonder.png" alt="Öğrenci bilgisayarında Dosya Gönder penceresi" width="280"><br><b>Öğrenciden öğretmene:</b> öğrenci "Dosya Gönder" penceresinden ödevini öğretmen bilgisayarına yollar.</td>
+</tr>
+<tr>
+<td><img src="docs/img/istemci-guncelleme.png" alt="Öğrenci Bilgisayarlarını Güncelle penceresi"><br><b>Uzaktan güncelleme:</b> öğrenci bilgisayarlarını tek tıkla panelin sürümüne yükseltin.</td>
+<td><img src="docs/img/kilit-ekrani-medya.png" alt="Kilit Ekranı Medyası penceresi"><br><b>Kilit ekranı medyası:</b> kilitliyken sırayla gösterilecek resim ve videoları seçin.</td>
+</tr>
+</table>
+
 ## Özellikler
 
 **Yönetim paneli (araç çubuğu)**
