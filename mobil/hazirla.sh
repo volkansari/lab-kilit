@@ -14,6 +14,10 @@ if [ -f android/app/src/main/AndroidManifest.xml ]; then
   if ! grep -q 'android.permission.CAMERA' android/app/src/main/AndroidManifest.xml; then
     sed -i.bak 's|<application|<uses-permission android:name="android.permission.CAMERA" /> <application|' android/app/src/main/AndroidManifest.xml
   fi
+  # Mobil bulut (sınıfları internetten kilitleme / yönetim) için; Flutter sürüm derlemesine kendiliğinden eklemez.
+  if ! grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml; then
+    sed -i.bak 's|<application|<uses-permission android:name="android.permission.INTERNET" /> <application|' android/app/src/main/AndroidManifest.xml
+  fi
   rm -f android/app/src/main/AndroidManifest.xml.bak
 fi
 if [ -f ios/Runner/Info.plist ] && command -v plutil >/dev/null 2>&1; then

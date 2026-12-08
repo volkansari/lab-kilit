@@ -2,6 +2,7 @@
 //! Lab Kilit - Yönetim paneli (öğretmen bilgisayarı)
 
 mod app;
+mod bulut;
 mod console;
 mod drive;
 mod http;
@@ -42,12 +43,14 @@ fn main() {
         state::lock(&shared).echo_log = true;
         net::start(shared.clone());
         drive::start(shared.clone());
+        bulut::start(shared.clone());
         console::run(shared);
         return;
     }
 
     net::start(shared.clone());
     drive::start(shared.clone());
+    bulut::start(shared.clone());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lab Kilit - Yönetim")

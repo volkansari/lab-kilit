@@ -91,9 +91,25 @@ pub fn verify(secret: &str, code: &str, unix_secs: i64) -> Option<i64> {
 
 /// Mobil uygulamanın QR kodla okuduğu anahtar bağlantısı:
 /// `labkilit://anahtar?ad=<öğretmen>&k=<ABCD-EFGH-JKLM-NPQR>` (ad, yüzde kodlamalı UTF-8).
+/// Bulut köprüsü için ayrıca `&o=<okul kimliği>&n=<anahtar no>` ve yönetici anahtarında `&y=1`.
 /// Biçim, `mobil/lib/totp.dart` içindeki `parseKeyUri` ile aynıdır.
-pub fn key_uri(teacher: &str, secret: &str) -> String {
-    format!("labkilit://anahtar?ad={}&k={}", percent_encode(teacher.trim()), format_secret(secret))
+pub fn key_uri(teacher: &str, secret: &str, cloud: Option<CloudRef<'_>>) -> String {
+    let mut uri = format!("labkilit://anahtar?ad={}&k={}", percent_encode(teacher.trim()), format_secret(secret));
+    if let Some(c) = cloud {
+        uri.push_str(&format!("&o={}&n={}", percent_encode(c.school_id), c.key_id));
+        if c.admin {
+            uri.push_str("&y=1");
+        }
+    }
+    uri
+}
+
+/// QR bağlantısındaki bulut bilgisi.
+#[derive(Clone, Copy)]
+pub struct CloudRef<'a> {
+    pub school_id: &'a str,
+    pub key_id: u64,
+    pub admin: bool,
 }
 
 /// RFC 3986: harf, rakam ve `-._~` dışındaki baytlar `%XX` olur.
@@ -163,8 +179,12 @@ mod tests {
     #[test]
     fn key_uri_vector() {
         assert_eq!(
-            key_uri(" Ayşe Öğretmen ", "abcdefghjklmnpqr"),
+            key_uri(" Ayşe Öğretmen ", "abcdefghjklmnpqr", None),
             "labkilit://anahtar?ad=Ay%C5%9Fe%20%C3%96%C4%9Fretmen&k=ABCD-EFGH-JKLM-NPQR"
+        );
+        assert_eq!(
+            key_uri("Ali", "abcdefghjklmnpqr", Some(CloudRef { school_id: "Ab_9-xyzXYZ0123456789a", key_id: 12, admin: true })),
+            "labkilit://anahtar?ad=Ali&k=ABCD-EFGH-JKLM-NPQR&o=Ab_9-xyzXYZ0123456789a&n=12&y=1"
         );
     }
 }

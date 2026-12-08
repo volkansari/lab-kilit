@@ -247,6 +247,10 @@ pub struct KeyEntry {
     pub teacher: String,
     pub kind: KeyKind,
     pub created: NaiveDateTime,
+    /// Yönetici anahtarı (mobil): telefondan duyuru, medya ve ayar yönetimi de yapılabilir.
+    /// Öğretmen anahtarı yalnızca kilit açar / kilitler.
+    #[serde(default)]
+    pub admin: bool,
 }
 
 impl KeyEntry {
@@ -254,7 +258,8 @@ impl KeyEntry {
         match &self.kind {
             KeyKind::Password { .. } => "Şifre".into(),
             KeyKind::Usb { disk, .. } => format!("USB ({disk})"),
-            KeyKind::Mobile { .. } => "Mobil kod".into(),
+            KeyKind::Mobile { .. } if self.admin => "Mobil kod (yönetici)".into(),
+            KeyKind::Mobile { .. } => "Mobil kod (öğretmen)".into(),
         }
     }
 }
@@ -287,6 +292,20 @@ pub struct ClientBundle {
     /// şifreli yetkiyi ister ve klasörü kendisi eşitler. Grubun hesabı yoksa `Some("")`; eski paneller
     /// göndermez (`None`), o zaman servise teklif yapılmaz.
     pub drive_rev: Option<String>,
+    /// Mobil bulut köprüsü açıksa okul kimliği ve ortak anahtar (eski paneller göndermez).
+    pub bulut: Option<BundleCloud>,
+}
+
+/// Öğrenci bilgisayarının mobil bulut bilgisi (bkz. [`crate::bulut`]).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BundleCloud {
+    /// Okul kimliği
+    pub sid: String,
+    /// Okulun ortak anahtarı (base64): durum ve medya parçaları
+    pub kt: String,
+    /// Panelin uyguladığı son işlem kimliği; bilgisayar yalnızca sonrakileri kendisi uygular
+    pub son: String,
 }
 
 /// İstemcilerin medya dosyalarını çekerken kullandığı klasör adı (`transfer::fetch_file`).

@@ -24,6 +24,8 @@ use crate::ipc::{CtrlReq, CtrlResp, LockIn, LockMedia, LockOut, LockScreenData, 
 use crate::platform;
 use crate::servis::{self, SvcReq, SvcResp};
 
+mod bulut;
+
 pub struct Agent {
     cfg: ClientConfig,
     hostname: String,
@@ -69,6 +71,9 @@ pub struct Agent {
     start_lock_pending: bool,
     /// Fiziksel ağ kartları (Wake on LAN/WLAN için panele bildirilir)
     nics: Vec<lab_common::wol::NetIface>,
+    /// Telefonlardan gelen, doğrulanmış yönetici değişiklikleri (kimlik sırasıyla); panelin henüz
+    /// uygulamadıkları (`bulut.son` sonrası) paketin üzerine işlenir.
+    cloud_ops: std::collections::BTreeMap<String, lab_common::bulut::Islem>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -369,9 +374,19 @@ impl Agent {
         self.last_timer_spawn = None;
     }
 
-    fn apply_bundle(&mut self, b: ClientBundle) {
+    fn apply_bundle(&mut self, mut b: ClientBundle) {
         if !b.group.is_empty() {
             self.cfg.group = b.group.clone();
+        }
+        match b.bulut.as_ref().map(|c| c.son.clone()) {
+            Some(son) => {
+                // Panelin uyguladıkları pakette zaten var; kalanlar üzerine işlenir.
+                self.cloud_ops.retain(|id, _| *id > son);
+                for op in self.cloud_ops.values() {
+                    lab_common::bulut::apply_to_bundle(&mut b, op);
+                }
+            }
+            None => self.cloud_ops.clear(),
         }
         self.cfg.bundle = Some(b);
         self.cfg.save();
@@ -760,6 +775,7 @@ pub fn run(server: Option<String>, group: Option<String>) {
         updating: false,
         start_lock_pending: false,
         nics: Vec::new(),
+        cloud_ops: Default::default(),
     }));
 
     // Ağ kartları (MAC adresleri): panel bilgisayar kapalıyken uyandırabilsin.
@@ -852,6 +868,8 @@ pub fn run(server: Option<String>, group: Option<String>) {
         let me = me.clone();
         thread::spawn(move || net_loop(me));
     }
+    // Telefonlardan doğrudan gelen komutlar (yönetim paneli kapalıyken de)
+    bulut::start(&me);
 
     // Bildirim alanı (sağ alt) simgesi: programın çalıştığı ve bağlantı durumu görünür.
     #[cfg(windows)]
@@ -911,6 +929,7 @@ pub fn run(server: Option<String>, group: Option<String>) {
         if counter % 600 == 599 {
             start_drive_sync(&me);
             start_media_sync(&me);
+            bulut::start_media(&me);
         }
         counter += 1;
         thread::sleep(Duration::from_secs(1));
@@ -1158,6 +1177,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
             maybe_offer_drive(me);
             start_drive_sync(me);
             start_media_sync(me);
+            bulut::start_media(me);
         }
         ToClient::Lock => a.set_locked(me, true, None),
         ToClient::Unlock => a.set_locked(me, false, Some("Yönetici".into())),
@@ -1170,14 +1190,7 @@ fn handle(me: &AgentRef, msg: ToClient) {
                 a.send_lock(&LockIn::CodeRejected { message });
             }
         }
-        ToClient::Message { title, body } => {
-            if a.locked {
-                a.send_lock(&LockIn::AdminMessage { title, body });
-            } else {
-                drop(a);
-                spawn_popup(me, PopupData { kind: "message".into(), title, body, size: None, require_approval: false }, None);
-            }
-        }
+        ToClient::Message { title, body } => show_message(me, a, title, body),
         ToClient::Power(p) => {
             a.log(format!("{} komutu alındı", p.label()));
             platform::power(p);
@@ -1244,17 +1257,28 @@ fn handle(me: &AgentRef, msg: ToClient) {
             drop(a);
             start_update(me, version);
         }
-        ToClient::Wake { macs } => {
-            // Panel başka ağdayken bu bilgisayar kendi ağına sihirli paket yayar.
-            let macs: Vec<[u8; 6]> = macs.iter().filter_map(|m| lab_common::wol::parse_mac(m)).take(256).collect();
-            let bcasts: Vec<std::net::Ipv4Addr> = a.nics.iter().filter_map(|n| n.broadcast()).collect();
-            drop(a);
-            if !macs.is_empty() {
-                thread::spawn(move || {
-                    lab_common::wol::send(&macs, &bcasts);
-                });
-            }
-        }
+        ToClient::Wake { macs } => wake(&a, &macs),
+    }
+}
+
+/// Yönetimin / telefonun mesajı: kilitliyse kilit ekranında, değilse pencerede gösterilir.
+fn show_message(me: &AgentRef, mut a: MutexGuard<'_, Agent>, title: String, body: String) {
+    if a.locked {
+        a.send_lock(&LockIn::AdminMessage { title, body });
+    } else {
+        drop(a);
+        spawn_popup(me, PopupData { kind: "message".into(), title, body, size: None, require_approval: false }, None);
+    }
+}
+
+/// Uyandıran (panel / telefon) başka ağdayken bu bilgisayar kendi ağına sihirli paket yayar.
+fn wake(a: &Agent, macs: &[String]) {
+    let macs: Vec<[u8; 6]> = macs.iter().filter_map(|m| lab_common::wol::parse_mac(m)).take(256).collect();
+    let bcasts: Vec<std::net::Ipv4Addr> = a.nics.iter().filter_map(|n| n.broadcast()).collect();
+    if !macs.is_empty() {
+        thread::spawn(move || {
+            lab_common::wol::send(&macs, &bcasts);
+        });
     }
 }
 

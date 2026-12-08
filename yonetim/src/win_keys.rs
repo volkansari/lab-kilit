@@ -69,8 +69,10 @@ pub struct KeysWin {
     disks: Vec<DiskRow>,
     show_all: bool,
     sel_disk: Option<PathBuf>,
-    /// Son oluşturulan mobil anahtar (öğretmen, anahtar)
-    new_mobile: Option<(String, String)>,
+    /// Oluşturulacak mobil anahtar yönetici anahtarı mı
+    admin: bool,
+    /// Son oluşturulan mobil anahtar (öğretmen, anahtar, no, yönetici mi)
+    new_mobile: Option<(String, String, u64, bool)>,
     /// Listede anahtarı gösterilen mobil anahtarın kimliği
     reveal: Option<u64>,
     /// Açık QR penceresi: (öğretmen, QR görüntüsü)
@@ -79,9 +81,9 @@ pub struct KeysWin {
 }
 
 /// Mobil anahtarın QR kodunu (bkz. [`totp::key_uri`]) ekranda okunacak büyüklükte bir görüntüye çevirir.
-fn qr_texture(ctx: &egui::Context, teacher: &str, secret: &str) -> Option<egui::TextureHandle> {
+fn qr_texture(ctx: &egui::Context, uri: &str) -> Option<egui::TextureHandle> {
     use qrcode::{Color, EcLevel, QrCode};
-    let code = QrCode::with_error_correction_level(totp::key_uri(teacher, secret), EcLevel::M).ok()?;
+    let code = QrCode::with_error_correction_level(uri, EcLevel::M).ok()?;
     let n = code.width();
     let colors = code.to_colors();
     const QUIET: usize = 4; // QR standardının istediği beyaz kenar (modül)
@@ -152,8 +154,13 @@ impl KeysWin {
         self.show_qr(ctx);
     }
 
-    fn open_qr(&mut self, ctx: &egui::Context, teacher: &str, secret: &str) {
-        match qr_texture(ctx, teacher, secret) {
+    /// Anahtarın QR kodunu açar; okul kimliği ve anahtar no da yazılır (telefondan bulut yönetimi için).
+    fn open_qr(&mut self, ctx: &egui::Context, sh: &SharedRef, teacher: &str, secret: &str, id: u64, admin: bool) {
+        let uri = {
+            let s = lock(sh);
+            totp::key_uri(teacher, secret, s.data.bulut.cloud_ref(id, admin))
+        };
+        match qr_texture(ctx, &uri) {
             Some(tex) => self.qr = Some((teacher.to_string(), tex)),
             None => self.msg = Some((false, "QR kod oluşturulamadı.".into())),
         }
@@ -268,6 +275,7 @@ impl KeysWin {
             teacher: teacher.clone(),
             kind: KeyKind::Usb { token_hash: sha256_hex(token.as_bytes()), disk },
             created: Local::now().naive_local(),
+            admin: false,
         });
         s.save();
         s.push_bundles();
@@ -282,6 +290,14 @@ impl KeysWin {
             ui.label("Öğretmen adı:");
             ui.add(egui::TextEdit::singleline(&mut self.teacher).desired_width(320.0));
         });
+        ui.horizontal(|ui| {
+            ui.label("Anahtar türü:");
+            ui.radio_value(&mut self.admin, false, "👩‍🏫 Öğretmen")
+                .on_hover_text("Kilit açma kodu; telefondan istediği sınıfın kilidini açar / kilitler");
+            ui.radio_value(&mut self.admin, true, "🛡 Yönetici").on_hover_text(
+                "Öğretmen yetkilerine ek olarak telefondan duyuru, bildirim, resim/video gönderir ve panelin ayarlarını değiştirir",
+            );
+        });
         ui.add_space(6.0);
         ui.weak(
             "Öğretmene özel bir mobil anahtar (şifre) üretilir. Öğretmen bu anahtarı telefonundaki \
@@ -292,19 +308,19 @@ impl KeysWin {
              Telefonun, bu bilgisayarın ve öğrenci bilgisayarlarının saati doğru olmalıdır.",
         );
         let mut want_qr = None;
-        if let Some((teacher, secret)) = &self.new_mobile {
+        if let Some((teacher, secret, id, admin)) = &self.new_mobile {
             ui.add_space(8.0);
             egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    ui.label(format!("{teacher} için mobil anahtar:"));
+                    ui.label(format!("{teacher} için {} mobil anahtarı:", if *admin { "yönetici" } else { "öğretmen" }));
                     ui.label(RichText::new(secret).monospace().size(28.0).strong().color(Color32::from_rgb(30, 90, 170)));
                     ui.horizontal(|ui| {
                         if ui.button("📋 Kopyala").clicked() {
                             ui.ctx().copy_text(secret.clone());
                         }
                         if ui.button("🔳 QR kodu göster").clicked() {
-                            want_qr = Some((teacher.clone(), secret.clone()));
+                            want_qr = Some((teacher.clone(), secret.clone(), *id, *admin));
                         }
                         ui.label(format!("Şu anki kod: {}", totp::code_at(secret, totp::step_of(totp::unix_now()))));
                     });
@@ -313,8 +329,8 @@ impl KeysWin {
             });
             ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
         }
-        if let Some((teacher, secret)) = want_qr {
-            self.open_qr(ui.ctx(), &teacher, &secret);
+        if let Some((teacher, secret, id, admin)) = want_qr {
+            self.open_qr(ui.ctx(), sh, &teacher, &secret, id, admin);
         }
         status_line(ui, &self.msg);
         ui.separator();
@@ -338,12 +354,13 @@ impl KeysWin {
             teacher: teacher.clone(),
             kind: KeyKind::Mobile { secret: secret.clone() },
             created: Local::now().naive_local(),
+            admin: self.admin,
         });
         s.save();
         s.push_bundles();
-        s.log(format!("📱 Mobil anahtar oluşturuldu: {teacher}"));
+        s.log(format!("📱 Mobil anahtar oluşturuldu: {teacher}{}", if self.admin { " (yönetici)" } else { "" }));
         self.teacher.clear();
-        self.new_mobile = Some((teacher.clone(), secret));
+        self.new_mobile = Some((teacher.clone(), secret, id, self.admin));
         (true, format!("Mobil anahtar oluşturuldu ({teacher}). Anahtarı öğretmenin telefonundaki uygulamaya girin."))
     }
 
@@ -381,7 +398,7 @@ impl KeysWin {
                                 self.reveal = if showing { None } else { Some(k.id) };
                             }
                             if ui.button("🔳 QR kodu göster").on_hover_text("Öğretmen telefonuna okutarak anahtarı ekler").clicked() {
-                                want_qr = Some((k.teacher.clone(), secret.clone()));
+                                want_qr = Some((k.teacher.clone(), secret.clone(), k.id, k.admin));
                             }
                         }
                         if ui.button("🗑 Sil").clicked() {
@@ -392,8 +409,8 @@ impl KeysWin {
                 }
             });
         });
-        if let Some((teacher, secret)) = want_qr {
-            self.open_qr(ui.ctx(), &teacher, &secret);
+        if let Some((teacher, secret, id, admin)) = want_qr {
+            self.open_qr(ui.ctx(), sh, &teacher, &secret, id, admin);
         }
         if let Some(id) = delete {
             let mut s = lock(sh);

@@ -91,7 +91,7 @@ mod client {
 
     /// Gömülü Mozilla köklerine ek olarak işletim sisteminin sertifika deposuna da güvenir
     /// (okul ağlarındaki HTTPS denetimi kendi sertifikasını oraya ekler).
-    fn tls_config() -> Arc<rustls::ClientConfig> {
+    pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
         static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
         CONFIG
             .get_or_init(|| {

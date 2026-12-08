@@ -269,7 +269,7 @@ mod package_tests {
     fn key_package_sealed_and_legacy() {
         let p = KeyPackage {
             panel_pub: vec![7; 32],
-            mobile: vec![MobileSecret { id: 3, teacher: "Ayşe".into(), secret: "ABCDEFGHJKLMNPQR".into() }],
+            mobile: vec![MobileSecret { id: 3, teacher: "Ayşe".into(), secret: "ABCDEFGHJKLMNPQR".into(), admin: false }],
             usb: vec!["ab".into()],
         };
         let sealed = p.seal().unwrap();
@@ -296,6 +296,9 @@ pub struct MobileSecret {
     pub id: u64,
     pub teacher: String,
     pub secret: String,
+    /// Yönetici anahtarı: telefondan gelen yönetim komutlarını (mesaj, güç, ayarlar ...) da imzalayabilir.
+    #[serde(default)]
+    pub admin: bool,
 }
 
 #[cfg(test)]

@@ -303,10 +303,39 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
 3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
 
-- Uygulama internet veya ağ bağlantısı kullanmaz; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır).
+- Kod üretmek için internet gerekmez; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır). İnternet yalnızca aşağıdaki [mobil bulut](#internetten-sınıf-yönetimi-mobil-bulut) özellikleri için kullanılır.
 - Yönetim bilgisayarına bağlı bir öğrenci bilgisayarında kodu yönetim bilgisayarı doğrular. Bağlantı yokken kodu öğrenci bilgisayarındaki Lab Kilit servisi doğrular. Anahtarlar bu servise şifreli olarak gönderilir ve yalnızca servisin okuyabildiği bir klasörde saklanır. Öğrenci hesabı anahtarları okuyamadığı için öğrenciler kod üretemez (bkz. [Lab Kilit servisi](#lab-kilit-servisi-öğrenci-bilgisayarı)).
 - Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin. Kodları yönetim bilgisayarında ve bağlı öğrenci bilgisayarlarında hemen geçersiz olur. O sırada bağlı olmayan bir bilgisayar, silinen anahtarı yönetim bilgisayarına yeniden bağlandığında öğrenir.
 - Kod algoritması: HMAC-SHA256, 30 saniyelik adım, 5 hane (`common/src/totp.rs` ve `mobil/lib/totp.dart`; iki tarafın test vektörleri aynıdır).
+
+### İnternetten sınıf yönetimi (mobil bulut)
+
+Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden komut gönderir. **Yönetim panelinin açık olması gerekmez**: bilgisayarlar komutları kendileri alır, panel açıldığında yapılanları öğrenir.
+
+1. Yönetim panelinde **⚙ Ayarlar → 📱 Mobil** bölümünde **Mobil bulut köprüsü açık** kutusunu işaretleyin. Panel okul kimliğini üretir ve bilgisayarlara bildirir (bilgisayarların bir kez panele bağlanması gerekir).
+2. **🔑 Anahtarlar → 📱 Mobil Anahtar** bölümünde anahtar oluştururken **Öğretmen** ya da **Yönetici** seçin. Gösterilen QR kodu telefondaki uygulamaya okutun. Daha önce eklenmiş anahtarlar için **QR kodu göster** ile yeni QR kodu okutmak yeterlidir; anahtar okula bağlanır.
+3. Anahtar kartında **Sınıfları kilitle / aç** (öğretmen) ya da **Sınıflar ve yönetim** (yönetici) düğmesi çıkar.
+
+| | Öğretmen anahtarı | Yönetici anahtarı |
+|---|---|---|
+| 5 haneli kilit açma kodu | ✔ | ✔ |
+| Bir sınıfı / tüm okulu kilitleme ve kilidini açma | ✔ | ✔ |
+| Mesaj, zil, kapat / yeniden başlat / oturumu kapat, kapalıları uyandırma | | ✔ |
+| Duyuru, bildirim, kilit ekranı resim / videosu (gruba göre, en fazla 25 MB) | | ✔ |
+| Okul bilgileri, ders saatleri, genel ayarlar, gruplar | | ✔ |
+| Mobil anahtar ekleme / silme | | ✔ (panel açılınca etkinleşir) |
+
+- Komutlar açık ve internete bağlı bilgisayarlara birkaç saniyede ulaşır; 3 dakikadan eski komutlar uygulanmaz (kapalı bir bilgisayar sonradan açılınca eski "kilidi aç" komutunu uygulamaz).
+- Kalıcı değişiklikler (duyuru, medya, ayarlar…) bilgisayarlara hemen uygulanır. Yönetim paneli açılınca bunları kendi verisine alır ve sonraki paketlerle tüm bilgisayarlara gönderir; değişiklikler 30 gün saklanır.
+- Uzak masaüstü, dosya gönderme, Google Drive, güncelleme, uzaktan kaldırma gibi işlemler yalnızca yönetim panelinden yapılır.
+- Telefondan eklenen ya da silinen anahtarlar yönetim paneli açılınca geçerli olur, çünkü anahtarları öğrenci bilgisayarlarındaki Lab Kilit servisine panel dağıtır.
+- Altyapı: Firebase Realtime Database (`labkilit-bulut` projesi, kurallar `bulut/` klasöründe). Ücretsiz planda aynı anda yaklaşık **100 bağlantı** sınırı vardır: her açık öğrenci bilgisayarı bir bağlantı kullanır. Daha büyük okullar için Firebase projesinin ücretli plana (Blaze) geçirilmesi gerekir.
+
+**Güvenlik:** Firebase yalnızca bir posta kutusudur; her kayıt şifreli ve imzalıdır (ChaCha20-Poly1305).
+- Komut ve değişiklikler, gönderen telefonun mobil anahtarından türetilen anahtarla şifrelenir. Öğrenci bilgisayarında bunları mobil anahtarları saklayan Lab Kilit servisi doğrular; öğrenci veya okul dışından biri komut uyduramaz. Öğretmen anahtarının yönetici işlemleri reddedilir.
+- Bilgisayar durumları ve medya dosyaları okulun ortak anahtarıyla şifrelenir; bu anahtar telefonlara kendi anahtarlarıyla şifreli verilir ve bir anahtar silinince ya da yöneticilikten çıkarılınca yenilenir. Medya dosyalarının özeti imzalı değişiklik kaydında taşındığı için dosya değiştirilemez.
+- Ortak anahtar öğrenci bilgisayarının yapılandırma dosyasında da bulunur; bu dosyayı okuyabilen bir öğrenci bilgisayar durumlarını okuyabilir ya da sahte durum yazabilir, ancak komut gönderemez. Okul kimliğini bilen biri kayıtları silerek komutların ulaşmasını engelleyebilir.
+- Köprü panelden kapatılınca telefonların anahtar kayıtları silinir ve ortak anahtarlar yenilenir.
 
 **Kurulum dosyaları:** Her sürümde `LabKilitMobil-<sürüm>.apk` (Android) ve `LabKilitMobil-<sürüm>-unsigned.ipa` (iPhone) yayımlanır.
 - **Android:** APK dosyasını telefona indirip açın ("bilinmeyen kaynaklardan yükleme" izni istenir). APK hata ayıklama anahtarıyla imzalıdır. Google Play'e yüklemek için kendi imza anahtarınız gerekir.
@@ -314,7 +343,7 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 
 **Web sürümü (kurulum gerektirmez):** https://labkilit.web.app
 - Telefonun tarayıcısında açın, **Anahtar ekle** ile QR kodu okutun ya da anahtarı elle girin. Anahtar telefonun tarayıcısında (localStorage) saklanır; sayfa her açılışta kodları oradan üretir.
-- Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir.
+- Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir. (Mobil bulut kullanılıyorsa Firebase'e yalnızca anahtarla şifrelenmiş komutlar yazılır, anahtarın kendisi gönderilmez.)
 - Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Sayfa bir kez açıldıktan sonra internetsiz de çalışır (QR okutma için kamera izni ve ilk açılışta internet gerekir).
 - Tarayıcı verileri (site verileri/çerezler) silinirse anahtarlar da silinir; yeniden eklenmesi gerekir. iPhone'da Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre kullanılmazsa silebilir; bu yüzden ana ekrana ekleyin.
 - Her sürümde `LabKilitMobil-web-<sürüm>.zip` de yayımlanır; isterseniz kendi sunucunuzda yayınlayabilirsiniz (HTTPS gerekir, aksi hâlde kamera açılmaz).
@@ -408,18 +437,21 @@ Bağlantıyı kestiğinizde veya eşitlemeyi kapattığınızda öğrenci bilgis
 - Mobil anahtarlar düz metin olarak yalnızca yönetim bilgisayarında saklanır. Öğrenci bilgisayarındaki Lab Kilit servisine yalnızca o servisin açabileceği şekilde şifreli gönderilir. Bağlıyken kodu yönetim bilgisayarı, bağlı değilken servis doğrular; aynı kod bir bilgisayarda yalnızca bir kez kullanılabilir.
 - Uzak masaüstü 1.6+ istemcilerde JPEG akışıdır. Kart önizlemeleri 3 saniyede bir 400 piksel genişliğindedir, açık uzak masaüstü penceresi ise seçilen FPS'te 1920 piksele kadardır.
 - Uzaktan güncelleme dosyaları istemcilere panelin dosya portundan (TCP 7877) verilir. Servis yalnızca `127.0.0.1:7882` adresini dinler.
+- Mobil bulut açıksa öğrenci bilgisayarları ve panel ayrıca Firebase Realtime Database'e HTTPS (443) ile bağlanır; telefon komutları canlı akışla (SSE) gelir (bkz. [mobil bulut](#internetten-sınıf-yönetimi-mobil-bulut), `common/src/bulut.rs`).
 
 ## Proje yapısı
 
 ```
 common/    paylaşılan kod: modeller, protokol, çerçeveleme, Argon2/SHA-256,
            dosya transferi, sunucu keşfi, Türkçe tarih ve ders saati yardımcıları,
-           kurulum.rs kurulum ayarları ve dağıtım betikleri, totp.rs mobil kod
+           kurulum.rs kurulum ayarları ve dağıtım betikleri, totp.rs mobil kod,
+           bulut.rs mobil bulut (şifreli kayıtlar, Firebase Realtime Database)
 yonetim/   yönetim paneli (egui): app.rs ana ekran, win_*.rs pencereler,
            net.rs ağ sunucusu, state.rs kalıcı veri, console.rs konsol modu
 installer/ Inno Setup betiği (LabKilit-Setup.exe)
 packaging/ Linux .desktop dosyaları (deb paketleri için)
-mobil/     Lab Kilit Mobil: 5 haneli kod üreten Flutter uygulaması (Android, iOS)
+mobil/     Lab Kilit Mobil: 5 haneli kod, internetten sınıf kilidi ve yönetim (Flutter: Android, iOS, web)
+bulut/     mobil bulutun Firebase güvenlik kuralları (firebase deploy --only database)
 assets/ikon/ uygulama simgesi (penguen ve asma kilit); ciz.ps1 ile yeniden çizilir:
            powershell -ExecutionPolicy Bypass -File assets/ikon/ciz.ps1
 istemci/   agent.rs arka plan ajanı, lock_ui.rs kilit ekranı, lesson_timer.rs ders sayacı, popup.rs bildirim,

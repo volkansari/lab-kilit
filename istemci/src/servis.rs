@@ -46,6 +46,9 @@ pub enum SvcReq {
     DriveInstall(SealedKeys),
     /// Panelin imzaladığı uzaktan kaldırma komutu (bkz. `sign::check_uninstall`).
     Uninstall { unix: i64, sig: Vec<u8> },
+    /// Telefonun bulut kaydını (komut / işlem) servisteki mobil anahtarla doğrulayıp açar.
+    /// Mobil anahtarların gizli değerleri yalnızca serviste olduğundan öğrenci komut uyduramaz.
+    CloudOpen { sid: String, kind: String, id: String, rec: lab_common::bulut::Kayit },
 }
 
 /// Servis -> ajan
@@ -76,6 +79,8 @@ pub enum SvcResp {
     /// Güncelleme bitti. `restart_agent`: ajan kendini yeni sürümle yeniden başlatmalı.
     Done { ok: bool, message: String, restart_agent: bool },
     Error(String),
+    /// Doğrulanmış bulut kaydı: gönderen anahtar ve açılmış içerik (JSON)
+    CloudOpened { key: u64, teacher: String, admin: bool, plain: Vec<u8> },
 }
 
 /// Bir dakikada en fazla bu kadar hatalı mobil kod denenebilir.
@@ -334,6 +339,21 @@ impl State {
             }
         }
     }
+
+    fn cloud_open(&self, sid: &str, kind: &str, id: &str, rec: &lab_common::bulut::Kayit) -> SvcResp {
+        use lab_common::bulut::{aad, key_from_secret};
+        if !matches!(kind, "komut" | "islem") {
+            return SvcResp::Error("Geçersiz kayıt türü".into());
+        }
+        let Ok(no) = rec.k.parse::<u64>() else { return SvcResp::Error("Anahtar numarası yok".into()) };
+        let Some(k) = self.store.keys.iter().find(|k| k.id == no) else {
+            return SvcResp::Error(format!("Bilinmeyen mobil anahtar (#{no})"));
+        };
+        match rec.open_bytes(&key_from_secret(&k.secret), &aad(kind, sid, id)) {
+            Ok(plain) => SvcResp::CloudOpened { key: no, teacher: k.teacher.clone(), admin: k.admin, plain },
+            Err(e) => SvcResp::Error(format!("Kayıt doğrulanamadı: {e}")),
+        }
+    }
 }
 
 pub fn run() {
@@ -466,6 +486,7 @@ fn handle(state: StateRef, mut stream: TcpStream) {
                 }
             }
         }
+        SvcReq::CloudOpen { sid, kind, id, rec } => lock(&state).cloud_open(&sid, &kind, &id, &rec),
         SvcReq::DriveOffer => {
             let mut s = lock(&state);
             match sign::make_offer(&s.id) {
@@ -976,7 +997,7 @@ mod tests {
             pending_drive: None,
             store: Store {
                 rev: "r".into(),
-                keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone() }],
+                keys: vec![MobileSecret { id: 1, teacher: "Ayşe".into(), secret: secret.clone(), admin: false }],
                 usb: Vec::new(),
             },
             panel_pub: None,
@@ -992,5 +1013,14 @@ mod tests {
             s.verify("00000");
         }
         assert!(matches!(s.verify(&code), SvcResp::Verified { teacher: None, message } if message.contains("Çok fazla")));
+
+        // Telefonun bulut kaydı yalnızca kendi yerinde (tür, okul, kimlik) açılır.
+        use lab_common::bulut::{aad, key_from_secret, Kayit};
+        let rec = Kayit::seal("1", &key_from_secret(&secret), &aad("komut", "okul", "17"), &1u8);
+        assert!(matches!(s.cloud_open("okul", "komut", "17", &rec), SvcResp::CloudOpened { key: 1, admin: false, ref plain, .. } if plain == b"1"));
+        assert!(matches!(s.cloud_open("okul", "komut", "18", &rec), SvcResp::Error(_)));
+        assert!(matches!(s.cloud_open("okul", "islem", "17", &rec), SvcResp::Error(_)));
+        let other = Kayit { k: "2".into(), ..rec };
+        assert!(matches!(s.cloud_open("okul", "komut", "17", &other), SvcResp::Error(_)));
     }
 }

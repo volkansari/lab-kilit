@@ -19,6 +19,59 @@ pub struct SettingsWin {
     msg: Option<(bool, String)>,
 }
 
+/// "📱 Mobil" sekmesi: telefondan kilit açma ve yönetim (Firebase bulut köprüsü).
+fn mobile_cloud(ui: &mut egui::Ui, sh: &SharedRef) {
+    section(ui, "Telefondan kilit açma ve yönetim", |ui| {
+        let mut on = lock(sh).data.bulut.enabled;
+        if ui.checkbox(&mut on, RichText::new("Mobil bulut köprüsü açık").strong()).changed() {
+            let mut s = lock(sh);
+            s.data.bulut.enabled = on;
+            s.data.bulut.ensure_ids();
+            s.save();
+            // Bilgisayarlar okul kimliğini ve ortak anahtarı paketle alır.
+            s.push_bundles();
+            s.log(if on { "📱 Mobil bulut köprüsü açıldı" } else { "📱 Mobil bulut köprüsü kapatıldı" });
+        }
+        ui.label(
+            "Açıkken öğretmenler Lab Kilit Mobil uygulamasından (telefon ya da labkilit.web.app) istedikleri sınıfın \
+             kilidini internet üzerinden açar veya kilitler. Yönetici anahtarı olanlar ayrıca mesaj, zil, kapatma, \
+             uyandırma, duyuru, bildirim, kilit ekranı resmi / videosu gönderir ve buradaki ayarları değiştirir.",
+        );
+        ui.weak(
+            "Öğrenci bilgisayarları komutları Google Firebase üzerinden doğrudan alır; bu panelin açık olması gerekmez. \
+             Telefondan yapılan ayar değişiklikleri bilgisayarlara hemen uygulanır, panel açılınca buraya da işlenir. \
+             Bilgisayarların internete çıkabilmesi ve bu panele köprü açıldıktan sonra en az bir kez bağlanmış olması \
+             gerekir. Tüm veri mobil anahtarlarla şifrelidir; Firebase içeriği okuyamaz. Uzak masaüstü, dosya \
+             transferi, güncelleme ve kurulum telefondan yapılmaz.",
+        );
+    });
+    section(ui, "Durum", |ui| {
+        let st = crate::bulut::status();
+        let enabled = lock(sh).data.bulut.enabled;
+        if !enabled {
+            ui.weak("Köprü kapalı.");
+        } else if let Some(e) = &st.error {
+            ui.colored_label(Color32::from_rgb(190, 40, 40), format!("⚠ {e}"));
+        } else if let Some(t) = st.last_ok {
+            ui.colored_label(Color32::from_rgb(30, 130, 60), format!("✔ Bağlı — son eşitleme {}", t.format("%H:%M:%S")));
+        } else {
+            ui.weak("Bağlanıyor…");
+        }
+        ui.label(format!("Telefondan gelen ve bu oturumda işlenen değişiklik: {}", st.applied));
+        if let Some(c) = &st.last_change {
+            ui.label(format!("Son değişiklik: {c}"));
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+    });
+    section(ui, "Telefonlara anahtar ekleme", |ui| {
+        ui.label(
+            "🔑 Anahtarlar penceresinde öğretmen ya da yönetici mobil anahtarı oluşturun ve \"QR kodu göster\" ile \
+             telefona okutun. Bu sürümden önce eklenen anahtarlarda QR kodu bir kez yeniden okutulmalıdır \
+             (eski QR kodunda okul kimliği yoktur; 5 haneli kod yine çalışır).",
+        );
+    });
+}
+
 impl SettingsWin {
     pub fn open_win(&mut self, sh: &SharedRef) {
         let s = lock(sh);
@@ -34,13 +87,14 @@ impl SettingsWin {
         }
         let mut open = self.open;
         dialog(ctx, "Ayarlar", &mut open, [660.0, 640.0]).show(ctx, |ui| {
-            tab_bar(ui, &mut self.tab, &["⚙ Genel", "🔒 Kilit Ekranı", "⛔ Engellenenler", "👥 Gruplar", "🌐 Ağ", "🔐 Panel"]);
+            tab_bar(ui, &mut self.tab, &["⚙ Genel", "🔒 Kilit Ekranı", "⛔ Engellenenler", "👥 Gruplar", "🌐 Ağ", "📱 Mobil", "🔐 Panel"]);
             egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| match self.tab {
                 0 => self.general(ui, sh),
                 1 => self.lock_screen(ui),
                 2 => self.blocked(ui),
                 3 => self.groups_tab(ui),
                 4 => self.network(ui, sh),
+                5 => mobile_cloud(ui, sh),
                 _ => self.password.ui(ui, sh, &mut self.msg),
             });
             status_line(ui, &self.msg);

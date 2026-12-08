@@ -2,9 +2,12 @@
 //
 // Öğretmene yönetim panelinde verilen mobil anahtar (ör. ABCD-EFGH-JKLM-NPQR) bir kez
 // girilir ya da paneldeki QR kodu okutulur; uygulama her 30 saniyede değişen 5 haneli kilit açma kodunu gösterir.
-// Kod, öğrenci bilgisayarındaki kilit ekranına yazılır.
-// Uygulama internet veya ağ bağlantısı kullanmaz (kamera yalnızca QR okutmada açılır);
-// telefonun saati doğru olmalıdır.
+// Kod, öğrenci bilgisayarındaki kilit ekranına yazılır. Kod üretmek için internet gerekmez
+// (kamera yalnızca QR okutmada açılır); telefonun saati doğru olmalıdır.
+//
+// Panelde mobil köprü açıksa QR kod okul bilgisini de taşır: öğretmen internet üzerinden istediği
+// sınıfı kilitler / açar; yönetici anahtarı duyuru, bildirim, kilit ekranı medyası, ayarlar ve
+// anahtarları da yönetir (bkz. bulut.dart, yonetim.dart). Yönetim panelinin açık olması gerekmez.
 //
 // Web sürümü (Firebase Hosting) aynı koddan `flutter build web` ile derlenir. Anahtarlar yalnızca
 // telefonun tarayıcısında (localStorage) saklanır, sunucuya gönderilmez; sayfa bir kez açıldıktan
@@ -20,6 +23,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'totp.dart';
+import 'yonetim.dart';
 
 void main() => runApp(const LabKilitApp());
 
@@ -86,14 +90,27 @@ class LabKilitApp extends StatelessWidget {
   }
 }
 
-/// Telefonda kayıtlı bir mobil anahtar.
+/// Telefonda kayıtlı bir mobil anahtar. `okul` doluysa mobil buluta bağlıdır.
 class MobileKey {
-  MobileKey(this.name, this.secret);
+  MobileKey(this.name, this.secret, {this.okul = '', this.no = 0, this.yonetici = false});
   final String name;
   final String secret;
+  final String okul;
+  final int no;
+  final bool yonetici;
 
-  Map<String, String> toJson() => {'ad': name, 'anahtar': secret};
-  static MobileKey fromJson(Map<String, dynamic> j) => MobileKey(j['ad'] as String? ?? '', j['anahtar'] as String? ?? '');
+  bool get cloud => okul.isNotEmpty && no > 0;
+
+  static MobileKey fromLink(KeyLink k, String name) => MobileKey(name, k.secret, okul: k.okul, no: k.no, yonetici: k.yonetici);
+
+  Map<String, Object> toJson() => {'ad': name, 'anahtar': secret, if (cloud) ...{'okul': okul, 'no': no, 'yonetici': yonetici}};
+  static MobileKey fromJson(Map<String, dynamic> j) => MobileKey(
+        j['ad'] as String? ?? '',
+        j['anahtar'] as String? ?? '',
+        okul: j['okul'] as String? ?? '',
+        no: (j['no'] as num?)?.toInt() ?? 0,
+        yonetici: j['yonetici'] == true,
+      );
 }
 
 class KeyStore {
@@ -150,6 +167,16 @@ class _HomePageState extends State<HomePage> {
     if (k == null || !mounted) return;
     final same = normalizeSecret(k.secret);
     final i = _keys.indexWhere((e) => normalizeSecret(e.secret) == same);
+    if (i >= 0 && k.cloud && !_keys[i].cloud) {
+      // Aynı anahtarın okul bilgili (yeni) QR kodu okutuldu: internet özellikleri açılır.
+      setState(() => _keys[i] = MobileKey(_keys[i].name, _keys[i].secret, okul: k.okul, no: k.no, yonetici: k.yonetici));
+      await KeyStore.save(_keys);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"${_keys[i].name}" anahtarı okula bağlandı')),
+      );
+      return;
+    }
     if (i >= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Bu anahtar zaten kayıtlı: "${_keys[i].name}"')),
@@ -206,7 +233,11 @@ class _HomePageState extends State<HomePage> {
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                   itemCount: _keys.length,
-                  itemBuilder: (c, i) => CodeCard(item: _keys[i], onDelete: () => _deleteKey(i)),
+                  itemBuilder: (c, i) => CodeCard(
+                    item: _keys[i],
+                    onDelete: () => _deleteKey(i),
+                    onCloud: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => OkulPage(anahtar: _keys[i]))),
+                  ),
                 ),
     );
   }
@@ -241,9 +272,10 @@ class _EmptyState extends StatelessWidget {
 
 /// Bir anahtarın güncel kodunu ve geri sayımı gösteren kart.
 class CodeCard extends StatelessWidget {
-  const CodeCard({super.key, required this.item, required this.onDelete});
+  const CodeCard({super.key, required this.item, required this.onDelete, required this.onCloud});
   final MobileKey item;
   final VoidCallback onDelete;
+  final VoidCallback onCloud;
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +330,17 @@ class CodeCard extends StatelessWidget {
                 urgent ? '$left sn kaldı — sonraki kod: $next' : 'Kod $left saniye sonra değişecek',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              if (item.cloud) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: onCloud,
+                    icon: Icon(item.yonetici ? Icons.admin_panel_settings_outlined : Icons.meeting_room_outlined),
+                    label: Text(item.yonetici ? 'Sınıflar ve yönetim' : 'Sınıfları kilitle / aç'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -339,7 +382,7 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
 
   /// QR kodu okutur; geçerli bir anahtar okunursa sorulmadan kaydedilir.
   Future<void> _scan() async {
-    final k = await Navigator.push<({String name, String secret})>(
+    final k = await Navigator.push<KeyLink>(
       context,
       MaterialPageRoute(builder: (_) => const ScanPage()),
     );
@@ -347,7 +390,7 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
     // Ad önce QR koddan (öğretmen adı), yoksa elle yazılandan alınır.
     final typed = _name.text.trim();
     final name = k.name.isNotEmpty ? k.name : (typed.isNotEmpty ? typed : 'Lab Kilit');
-    Navigator.pop(context, MobileKey(name, k.secret));
+    Navigator.pop(context, MobileKey.fromLink(k, name));
   }
 
   @override
