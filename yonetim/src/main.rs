@@ -5,6 +5,7 @@ mod app;
 mod bulut;
 mod console;
 mod drive;
+mod html_editor;
 mod http;
 mod media;
 mod net;
@@ -62,7 +63,10 @@ fn main() {
     if let Err(e) = eframe::run_native(
         "Lab Kilit - Yönetim",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, shared)))),
+        Box::new(move |cc| {
+            lab_common::html_view::install_fonts(&cc.egui_ctx);
+            Ok(Box::new(app::App::new(cc, shared)))
+        }),
     ) {
         eprintln!("Arayüz başlatılamadı: {e}");
         eprintln!("Grafik arayüz olmadan çalıştırmak için: lab-yonetim --konsol");

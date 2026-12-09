@@ -1,9 +1,9 @@
-//! Kilit ekranında tam ekran resim / video gösterisi.
+//! Kilit ekranında resim / video gösterimi.
 //!
-//! Resimler (hareketli GIF dahil) arka planda çözülür ve ekrana sığdırılır. Videolar
+//! Resimler (hareketli GIF dahil) arka planda çözülür ve alana sığdırılır. Videolar
 //! ffmpeg ile ham RGBA karelere çözülüp (`-re`: gerçek hızda) okunur ve ses olmadan
-//! oynatılır. ffmpeg bulunamazsa videolar atlanır; hiçbir öğe gösterilemezse
-//! `has_content()` yanlış döner ve kilit ekranı normal görünümüne döner.
+//! oynatılır. Her öğe bir [`MediaSlot`] ile tek tek oynatılır; sırayı kilit ekranının yayın
+//! döngüsü (`crate::yayin`) belirler: medya, ardından duyurular. Oynatılamayan öğe atlanır.
 
 use std::fs::File;
 use std::io::{self, BufReader, Read};
@@ -199,55 +199,46 @@ enum Showing {
     Video { stream: VideoStream, tex: Option<TextureHandle> },
 }
 
-/// Medya listesini sırayla, döngü halinde gösterir.
-#[derive(Default)]
-pub struct Player {
-    items: Vec<LockMedia>,
-    index: usize,
-    current: Option<Showing>,
-    pending: Option<Receiver<Result<Decoded, String>>>,
-    /// Art arda gösterilemeyen öğe sayısı; listenin tamamı başarısızsa gösteri durur.
-    failures: usize,
-    /// ffmpeg bulunamadı: videolar atlanır.
-    no_ffmpeg: bool,
+/// Bir medya öğesinin oynatma durumu.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SlotState {
+    /// Yükleniyor ya da gösteriliyor
+    Running,
+    /// Resmin süresi doldu ya da video sona erdi (`ended`)
+    Done,
+    /// Gösterilemedi (bozuk dosya, ffmpeg yok, video açılmadı); döngü sonraki içeriğe geçer
+    Failed(String),
 }
 
-impl Player {
-    /// Liste değiştiyse gösteriyi baştan başlatır.
-    pub fn set_items(&mut self, items: Vec<LockMedia>) {
-        if items != self.items {
-            *self = Player { items, no_ffmpeg: self.no_ffmpeg, ..Default::default() };
-        }
+/// Tek bir resim / video öğesini oynatır.
+pub struct MediaSlot {
+    pub item: LockMedia,
+    current: Option<Showing>,
+    pending: Option<Receiver<Result<Decoded, String>>>,
+    state: SlotState,
+    started: bool,
+}
+
+impl MediaSlot {
+    pub fn new(item: LockMedia) -> Self {
+        MediaSlot { item, current: None, pending: None, state: SlotState::Running, started: false }
     }
 
-    /// Gösterilebilecek bir şey var mı?
-    pub fn has_content(&self) -> bool {
-        !self.items.is_empty() && self.failures < self.items.len()
+    pub fn state(&self) -> &SlotState {
+        &self.state
     }
 
-    /// Gösteriyi duraklatır (video kapatılır); `paint` çağrılınca aynı öğeden sürer.
-    pub fn stop(&mut self) {
+    fn fail(&mut self, why: impl Into<String>) {
+        let why = why.into();
+        eprintln!("[lab-istemci] Medya gösterilemedi ({}): {why}", self.item.path.display());
         self.current = None;
         self.pending = None;
+        self.state = SlotState::Failed(why);
     }
 
-    fn next(&mut self) {
-        self.stop();
-        if !self.items.is_empty() {
-            self.index = (self.index + 1) % self.items.len();
-        }
-    }
-
-    fn fail(&mut self, why: &str) {
-        if let Some(m) = self.items.get(self.index) {
-            eprintln!("[lab-istemci] Medya gösterilemedi ({}): {why}", m.path.display());
-        }
-        self.failures += 1;
-        self.next();
-    }
-
-    fn start(&mut self, screen_px: Vec2) {
-        let Some(item) = self.items.get(self.index).cloned() else { return };
+    fn start(&mut self, screen_px: Vec2, no_ffmpeg: &mut bool) {
+        self.started = true;
+        let item = self.item.clone();
         match item.kind {
             MediaKind::Image => {
                 let (tx, rx) = mpsc::channel();
@@ -257,82 +248,76 @@ impl Player {
                 });
                 self.pending = Some(rx);
             }
-            MediaKind::Video if self.no_ffmpeg => self.fail("ffmpeg bulunamadı"),
+            MediaKind::Video if *no_ffmpeg => self.fail("ffmpeg bulunamadı"),
             MediaKind::Video => {
                 let (w, h) = video_size(screen_px);
                 match VideoStream::spawn(&item.path, w, h) {
                     Ok(stream) => self.current = Some(Showing::Video { stream, tex: None }),
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        self.no_ffmpeg = true;
+                        *no_ffmpeg = true;
                         self.fail("ffmpeg bulunamadı; videolar atlanıyor");
                     }
-                    Err(e) => self.fail(&e.to_string()),
+                    Err(e) => self.fail(e.to_string()),
                 }
             }
         }
     }
 
-    /// Geçerli öğeyi `rect` alanına çizer; bir sonraki yeniden çizimin ne zaman gerektiğini döndürür.
-    pub fn paint(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect) -> Duration {
+    /// Öğeyi `rect` alanına (siyah zemin) çizer; bir sonraki yeniden çizimin ne zaman gerektiğini
+    /// döndürür. Durum [`MediaSlot::state`] ile okunur.
+    pub fn paint(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect, no_ffmpeg: &mut bool) -> Duration {
         painter.rect_filled(rect, 0.0, Color32::BLACK);
-        // Ardışık hatalarda (ör. tüm dosyalar bozuk) döngüye girmemek için en fazla liste boyu kadar dene.
-        for _ in 0..=self.items.len() {
-            if !self.has_content() {
-                return Duration::from_secs(1);
-            }
-            let now = Instant::now();
-            let done = match &self.current {
-                Some(Showing::Still { until, .. }) | Some(Showing::Anim { until, .. }) => now >= *until,
-                Some(Showing::Video { stream, .. }) => stream.ended() && !stream.failed(),
-                None => false,
-            };
-            if done {
-                self.next();
-            }
-            if self.current.is_none() && self.pending.is_none() {
-                self.start(rect.size() * ctx.pixels_per_point());
-            }
-            if let Some(rx) = &self.pending {
-                match rx.try_recv() {
-                    Ok(Ok(dec)) => {
-                        self.pending = None;
-                        self.failures = 0;
-                        let secs = self.items.get(self.index).map(|m| m.seconds.max(1)).unwrap_or(10);
-                        let until = Instant::now() + Duration::from_secs(secs as u64);
-                        self.current = Some(match dec {
-                            Decoded::Still(img) => Showing::Still { tex: ctx.load_texture("medya", img, TextureOptions::LINEAR), until },
-                            Decoded::Anim(frames) => {
-                                let cycle = frames.iter().map(|(_, d)| *d).sum();
-                                let frames = frames
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(i, (img, d))| (ctx.load_texture(format!("medya{i}"), img, TextureOptions::LINEAR), d))
-                                    .collect();
-                                Showing::Anim { frames, cycle, start: Instant::now(), until }
-                            }
-                        });
-                    }
-                    Ok(Err(e)) => {
-                        self.fail(&e);
-                        continue;
-                    }
-                    Err(TryRecvError::Empty) => return Duration::from_millis(50),
-                    Err(TryRecvError::Disconnected) => {
-                        self.fail("çözme yarıda kaldı");
-                        continue;
-                    }
+        if self.state != SlotState::Running {
+            return Duration::from_millis(50);
+        }
+        if !self.started {
+            self.start(rect.size() * ctx.pixels_per_point(), no_ffmpeg);
+        }
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok(Ok(dec)) => {
+                    self.pending = None;
+                    // Süre resim ekrana geldiği an başlar (çözme süresi sayılmaz).
+                    let until = Instant::now() + Duration::from_secs(self.item.seconds.max(1) as u64);
+                    self.current = Some(match dec {
+                        Decoded::Still(img) => Showing::Still { tex: ctx.load_texture("medya", img, TextureOptions::LINEAR), until },
+                        Decoded::Anim(frames) => {
+                            let cycle = frames.iter().map(|(_, d)| *d).sum();
+                            let frames = frames
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (img, d))| (ctx.load_texture(format!("medya{i}"), img, TextureOptions::LINEAR), d))
+                                .collect();
+                            Showing::Anim { frames, cycle, start: Instant::now(), until }
+                        }
+                    });
+                }
+                Ok(Err(e)) => {
+                    self.fail(e);
+                    return Duration::from_millis(50);
+                }
+                Err(TryRecvError::Empty) => return Duration::from_millis(50),
+                Err(TryRecvError::Disconnected) => {
+                    self.fail("çözme yarıda kaldı");
+                    return Duration::from_millis(50);
                 }
             }
-            if let Some(Showing::Video { stream, .. }) = &self.current {
-                if stream.failed() {
-                    self.fail("video oynatılamadı");
-                    continue;
-                }
-            }
-            break;
         }
 
         let now = Instant::now();
+        let (done, failed) = match &self.current {
+            Some(Showing::Still { until, .. }) | Some(Showing::Anim { until, .. }) => (now >= *until, false),
+            Some(Showing::Video { stream, .. }) => (stream.ended() && !stream.failed(), stream.failed()),
+            None => (false, false),
+        };
+        if failed {
+            self.fail("video oynatılamadı");
+            return Duration::from_millis(50);
+        }
+        if done {
+            // Son kare görünür kalır; döngü bir sonraki içeriğe geçer.
+            self.state = SlotState::Done;
+        }
         match &mut self.current {
             Some(Showing::Still { tex, until }) => {
                 painter.image(tex.id(), fit(rect, tex.size()), full_uv(), Color32::WHITE);
@@ -354,7 +339,6 @@ impl Player {
             }
             Some(Showing::Video { stream, tex }) => {
                 if let Some(img) = stream.poll() {
-                    self.failures = 0;
                     match tex {
                         Some(t) => t.set(img, TextureOptions::LINEAR),
                         None => *tex = Some(ctx.load_texture("video", img, TextureOptions::LINEAR)),

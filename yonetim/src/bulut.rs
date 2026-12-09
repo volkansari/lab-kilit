@@ -339,7 +339,8 @@ fn admin_state(s: &Shared) -> Value {
         "dersler": s.data.lessons,
         "ayarlar": s.data.settings,
         "gruplar": s.data.groups,
-        "duyurular": s.data.announcements,
+        // Biçimli içerik (gömülü resimler) buluta gönderilmez; telefon başlığı ve düz metni gösterir.
+        "duyurular": s.data.announcements.iter().map(|a| lab_common::models::Announcement { html: String::new(), ..a.clone() }).collect::<Vec<_>>(),
         "bildirimler": s.data.notifications,
         "onaylar": acks,
         "medya": s.data.media,
@@ -469,9 +470,19 @@ fn apply_islem(sh: &SharedRef, db: &Rtdb, sid: &str, sender: u64, islem: Islem) 
         }
         Islem::DuyuruEkle { mut duyuru } => {
             duyuru.groups = clean_groups(&duyuru.groups);
-            s.data.announcements.retain(|a| a.id != duyuru.id);
+            // Biçimli içerik yalnızca süzülmüş hâliyle saklanır (istemci de ayrıca süzer).
+            if !duyuru.html.is_empty() {
+                duyuru.html = lab_common::html::sanitize(&duyuru.html);
+                if duyuru.html.len() > lab_common::html::MAX_HTML_BYTES {
+                    duyuru.html.clear();
+                }
+            }
             let t = duyuru.title.clone();
-            s.data.announcements.push(duyuru);
+            // Aynı numaralı duyuru varsa sırası korunarak güncellenir.
+            match s.data.announcements.iter_mut().find(|a| a.id == duyuru.id) {
+                Some(a) => *a = duyuru,
+                None => s.data.announcements.push(duyuru),
+            }
             format!("duyuru eklendi: {t}")
         }
         Islem::DuyuruSil { no } => {

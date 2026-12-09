@@ -69,9 +69,49 @@ pub struct Announcement {
     pub end: NaiveDate,
     /// Boş ise tüm sınıflar/gruplar.
     pub groups: Vec<String>,
+    /// Biçimli içerik (panelin görsel editörü; [`crate::html::sanitize`] ile temizlenmiş). Boşsa
+    /// `summary` ve `body` düz metin olarak gösterilir. Eski istemciler bu alanı bilmez; onlar için
+    /// `body` HTML'in düz metin karşılığıdır.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub html: String,
+    /// Kilit ekranında gösterim süresi (saniye); 0: varsayılan ([`ANNOUNCEMENT_SECONDS`]).
+    /// İçerik ekrana sığmazsa süre kaydırmaya yetecek kadar uzar.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub seconds: u32,
 }
 
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Duyuruların varsayılan gösterim süresi (saniye).
+pub const ANNOUNCEMENT_SECONDS: u32 = 15;
+
 impl Announcement {
+    /// Kilit ekranında gösterilecek HTML: biçimli içerik ya da düz metinden üretilen paragraflar.
+    pub fn content_html(&self) -> String {
+        if !self.html.trim().is_empty() {
+            return self.html.clone();
+        }
+        let mut out = String::new();
+        if !self.summary.trim().is_empty() {
+            out.push_str("<p><i>");
+            out.push_str(&crate::html::escape(self.summary.trim()).replace('\n', "<br>"));
+            out.push_str("</i></p>");
+        }
+        out.push_str(&crate::html::text_to_html(&self.body));
+        out
+    }
+
+    /// Gösterim süresi (saniye, en az 3).
+    pub fn display_seconds(&self) -> u32 {
+        if self.seconds == 0 {
+            ANNOUNCEMENT_SECONDS
+        } else {
+            self.seconds.clamp(3, 600)
+        }
+    }
+
     pub fn is_active(&self, now: NaiveDateTime) -> bool {
         now >= self.start && now.date() <= self.end
     }

@@ -8,6 +8,9 @@ pub mod bulut;
 pub mod crypto;
 pub mod discovery;
 pub mod gdrive;
+pub mod html;
+#[cfg(feature = "ui")]
+pub mod html_view;
 pub mod ikon;
 pub mod kurulum;
 pub mod models;

@@ -17,14 +17,14 @@ Tanıtım sitesi: <https://volkansari.github.io/lab-kilit/>
 <table>
 <tr>
 <td width="50%"><img src="docs/img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı"><br><b>Yönetim paneli:</b> araç çubuğu, toplu işlemler ve canlı ekran önizlemeli bilgisayar kartları. Karta çift tıklayınca uzak masaüstü açılır.</td>
-<td width="50%"><img src="docs/img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı"><br><b>Kilit ekranı:</b> saat, ders durumu, duyurular ve Lab Kilit Mobil kodu ile kilit açma.</td>
+<td width="50%"><img src="docs/img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı"><br><b>Kilit ekranı:</b> saat, ders durumu, biçimli duyurular ve altta <b>Kilidi Aç</b> düğmesiyle açılan rakam tuş takımı.</td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/img/uzak-masaustu-drive.jpg" alt="Uzak masaüstü penceresi; Google Drive'dan gelen dosya bildirimi"><br><b>Uzak masaüstü:</b> öğrenci ekranını izleyin, fare ve klavyeyle kontrol edin. Öğretmenin Google Drive'daki sınıf klasörüne yüklediği dosya öğrenci bilgisayarına kendiliğinden iner.</td>
 </tr>
 <tr>
 <td><img src="docs/img/kilit-acik-ders-sayaci.jpg" alt="Kilidi açılmış Pardus masaüstü; sağ üstte ders sayacı"><br><b>Kilit açıldıktan sonra:</b> sağ üstte dersin bitimine kalan süre görünür.</td>
-<td><img src="docs/img/kilit-ekrani-medya-gosterisi.jpg" alt="Kilitli bilgisayarda tam ekran resim"><br><b>Kilit ekranı medyası:</b> kilitliyken resim ve videolar tam ekran döner; bir tuşa basınca ya da dokununca kod kartı açılır.</td>
+<td><img src="docs/img/kilit-ekrani-medya-gosterisi.jpg" alt="Kilitli bilgisayarda tam ekran resim"><br><b>Kilit ekranı medyası:</b> kilitliyken resim, video ve duyurular sırayla tam ekran döner.</td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/img/google-drive-paylasimi.png" alt="Google Drive Paylaşımı penceresi"><br><b>Google Drive paylaşımı:</b> okulun Google hesabını bağlayın, sınıf klasörlerini oluşturun, öğretmenlere yükleme yetkisi verin.</td>
@@ -48,7 +48,7 @@ Tanıtım sitesi: <https://volkansari.github.io/lab-kilit/>
 **Yönetim paneli (araç çubuğu)**
 - **Anahtarlar:** Öğretmene **mobil anahtar** (telefondaki uygulamanın 5 haneli kod ürettiği şifre) veya **USB anahtar** oluşturma (USB belleğe `lab-kilit.key` yazılır), kayıtlı anahtarları listeleme ve silme.
 - **Okul Bilgileri:** Okul adı, il, ilçe, adres, telefon, faks. **Ders Saatleri** sekmesinde ders programı (otomatik oluşturucu: ilk ders, ders süresi, teneffüs, öğle arası).
-- **Duyurular:** Başlık, başlangıç tarihi ve saati, bitiş tarihi, sınıf seçimi, kısa açıklama ve metin. Duyurular kilit ekranında dönüşümlü gösterilir.
+- **Duyurular:** Başlık, başlangıç tarihi ve saati, bitiş tarihi, sınıf seçimi, gösterim süresi (3 sn – 10 dk) ve **biçimli içerik**. İçerik, tarayıcıda açılan Türkçe **görsel editörde** hazırlanır: başlıklar, yazı tipi ve boyutu, kalın / italik / altı çizili / üstü çizili, yazı ve arka plan rengi, hizalama, madde ve numaralı listeler, tablolar, resimler (dosyadan, yapıştırarak ya da sürükleyerek), bağlantılar, geri al / yinele, HTML kaynağı, tam ekran ve önizleme. Panelde kaydetmeden önce duyurunun öğrenci bilgisayarında nasıl görüneceği önizlenir. Duyurular listede ⬆ ⬇ ile sıralanır, **✏ Düzenle** ile biçim kaybolmadan yeniden açılır. Bkz. [Kilit ekranı yayın döngüsü](#kilit-ekranı-yayın-döngüsü).
 - **Bildirimler:** Kilidi açık bilgisayarlarda açılan pencere. Boyut (800x600 / 1024x768 / tam ekran) seçilebilir. "Öğretmen onaylasın" seçeneğiyle onaylayanlar panelde listelenir.
 - **Medya:** Kilit ekranında tam ekran **resim ve video gösterisi** (dijital pano). PNG, JPG, hareketli GIF, BMP, WEBP ve MP4, WEBM, MKV, AVI, MOV, WMV, MPG desteklenir. Her öğe için sınıf seçilebilir, resimlerin ekranda kalma süresi ayarlanır, sıra değiştirilebilir. Bkz. [Kilit ekranında resim ve video](#kilit-ekranında-resim-ve-video).
 - **Ayarlar:**
@@ -67,9 +67,9 @@ Tanıtım sitesi: <https://volkansari.github.io/lab-kilit/>
 - **Bilgisayar kartları:** Yeşil kart açık, kırmızı kart kilitli, gri kart çevrimdışı bilgisayarı gösterir. Kartlarda **öğrenci ekranlarının canlı önizlemesi** görünür (birkaç saniyede bir yenilenir; listenin üstündeki "🖼 Ekran önizlemesi" kutusuyla kapatılır). Kilidi kimin açtığı kartta yazar. Kartlara tıklayarak seçim yapılır; sağ tık menüsünden kilitle, aç, mesaj, dosya, grup ata, **adını değiştir** ve güç komutlarına ulaşılır. **Adını Değiştir** bilgisayara Lab Kilit'te görünecek bir ad verir (ör. "Tahta 10-A"); ad panelde, kilit ekranında, tahta QR kodunda ve mobil uygulamada görünür, boş bırakılırsa bilgisayarın kendi adına döner. Windows / Linux sistem adı değişmez. Öğrenci bilgisayarı 1.11 veya sonrası olmalıdır; eski sürümlerde ad yalnızca panelde değişir. Alt çubukta grup filtresi vardır.
 
 **İstemci**
-- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, duyurular ve 5 haneli mobil kod alanı. Sağ alt köşedeki **tahta QR kodu** telefonla okutulunca telefon kilit kodunu gösterir ve tahtanın sınıfı seçili olarak dosya gönderir (bkz. [Tahtayı okutma ve dosya gönderme](#tahtayı-okutma-ve-dosya-gönderme)).
-- **Dokunmatik ekranlarda** (akıllı tahta, dokunmatik dizüstü) mobil kod alanına parmakla dokununca sistemin ekran klavyesi açılır: Windows'ta Ekran Klavyesi (`osk.exe`), Linux'ta Onboard (yoksa kurulu ekran klavyesi: eta-keyboard, florence, matchbox-keyboard, xvkbd; GNOME'da ekran klavyesi ayarı da açılır). Fareyle tıklamada açılmaz. Ayrıca kod alanına tıklanınca ya da dokunulunca kartta **rakam tuş takımı** (0–9, Sil, Temizle) açılır; sistemin ekran klavyesi açılmasa da (ör. tahta dokunmayı fare tıklaması olarak gönderiyorsa ya da klavye tam ekran kilidin arkasında kalıyorsa) kod dokunarak girilir.
-- Öğretmen medya eklediyse kilit ekranı **tam ekran resim / video gösterisine** döner. Bir tuşa basılınca veya ekrana dokunulunca kod kartı açılır; 30 saniye işlem yapılmazsa gösteri sürer.
+- Tam ekran, her zaman üstte kalan **kilit ekranı:** okul adı, saat, Türkçe tarih, "3. Ders — dersin bitimine 12:34" ya da "Teneffüs — 4. derse 05:12" bilgisi, biçimli duyurular ve ekranın altında **🔒 Kilidi Aç** düğmesi. Kilidi Aç panelinin sağındaki **tahta QR kodu** telefonla okutulunca telefon kilit kodunu gösterir ve tahtanın sınıfı seçili olarak dosya gönderir (bkz. [Tahtayı okutma ve dosya gönderme](#tahtayı-okutma-ve-dosya-gönderme)).
+- **Kilit açma:** Kod alanı ekranda sürekli durmaz. **Kilidi Aç** düğmesine basılınca (ya da dokununca) ortada bir panel açılır: noktalarla gösterilen 5 haneli kod, büyük 0–9 rakam tuşları, ⌫ (sil), C (temizle), **Onayla** ve ✕ kapat. Akıllı tahtada parmakla, bilgisayarda fareyle ya da fiziksel klavyeyle (rakamlar, Backspace, Enter, Esc) kullanılır; panel kapalıyken bir rakama basmak da paneli açar. Hatalı kodda panelde uyarı görünür. Panel kapatılınca girilen kod silinir; 60 saniye işlem yapılmazsa kendiliğinden kapanır. Sistemin ekran klavyesine gerek kalmaz.
+- Kilit ekranı medyayı ve duyuruları **yayın döngüsünde** gösterir (bkz. [Kilit ekranı yayın döngüsü](#kilit-ekranı-yayın-döngüsü)). Gösterilecek bir şey yoksa saat ve "Bu bilgisayar kilitli" bilgi ekranı görünür.
 - **Ders zili:** Ders bitiminde (isteğe bağlı olarak başlangıcında da) öğrenci bilgisayarlarında zil çalar. Ses kodla üretilir; Windows'ta sistemin ses işlevi, Linux'ta `paplay`, `pw-play` veya `aplay` kullanılır. Ayarlar > Genel > "Ders Zili ve Sayaç" bölümünden açılıp kapatılır ve denenebilir; konsolda `zil` komutu zili hemen çaldırır.
 - **Ders sayacı:** Kilit açıkken ekranın sağ üst köşesinde dersin bitimine (teneffüste sonraki derse) kalan süreyi gösteren küçük, her zaman üstte, sürüklenebilir bir pencere. Son 5 dakikada turuncuya döner.
 - Kilit, öğretmenin telefonundaki **Lab Kilit Mobil** uygulamasının ürettiği **5 haneli kodla**, **USB anahtar** takılarak veya yönetim panelinden açılır. Şifreyle giriş yoktur. 5 hatalı denemeden sonra 30 saniye bekletilir; yönetim bilgisayarı da bir bilgisayardan dakikada en fazla 5 hatalı kod kabul eder.
@@ -380,7 +380,7 @@ Telefon okul ekranındayken anahtarın hâlâ geçerli olduğunu her işlemden �
 
 ### Tahtayı okutma ve dosya gönderme
 
-Mobil kodla açılabilen her öğrenci bilgisayarının ve akıllı tahtanın kilit ekranının sağ alt köşesinde bir **tahta QR kodu** vardır. Telefondaki uygulamanın üst çubuğundaki **Tahtayı okut** (QR simgesi) düğmesiyle okutulur.
+Mobil kodla açılabilen her öğrenci bilgisayarının ve akıllı tahtanın kilit ekranında, **Kilidi Aç** düğmesiyle açılan panelin sağında bir **tahta QR kodu** vardır (çok küçük ekranlarda gösterilmez). Telefondaki uygulamanın üst çubuğundaki **Tahtayı okut** (QR simgesi) düğmesiyle okutulur.
 
 - QR kodunda tahtanın adı, sınıfı, IP ve MAC adresi bulunur. Telefon bunları ekranda göstermez; sınıfı dosya gönderirken seçili getirmek için kullanır.
 - Telefondaki her anahtar için kilidi açacak **5 haneli kod** üretilir; kod tahtaya yazılır. Bunun için internet gerekmez.
@@ -432,7 +432,7 @@ flutter build web --release --no-web-resources-cdn
 2. **➕ Resim / Video Ekle…** ile dosyaları seçin. İsterseniz önce sınıf seçin; seçmezseniz tüm sınıflarda gösterilir. Resimlerin ekranda kalma süresini (5 sn – 2 dk) seçin.
 3. Dosyalar öğrenci bilgisayarlarına arka planda iner ve hazır olanlar hemen gösterilmeye başlar. Listedeki ▲ ▼ düğmeleriyle sıra değiştirilir. "Göster" kutusu bir öğeyi silmeden geçici olarak kapatır.
 
-Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için bir tuşa basın" yazar. Öğrenci bir tuşa basınca veya ekrana dokununca mobil kod kartı açılır. Basılan rakam kod alanına yazılır. 30 saniye işlem yapılmazsa gösteri kaldığı yerden sürer. Gösterinin tamamı penceredeki "Kilit ekranında tam ekran resim / video göster" kutusuyla kapatılabilir.
+Gösteri sırasında üstte okul adı ve saat, altta **Kilidi Aç** düğmesi durur; kilit açma paneli gösteriyi durdurmadan üstte açılır. Gösterinin tamamı penceredeki "Kilit ekranında tam ekran resim / video göster" kutusuyla kapatılabilir.
 
 - **Resimler:** PNG, JPG, hareketli GIF, BMP, WEBP. Ekrana oranı korunarak sığdırılır.
 - **Videolar:** MP4, WEBM, MKV, AVI, MOV, WMV, MPG. Ses olmadan ve sonuna kadar oynatılır. Zayıf bilgisayarlarda akıcı kalması için en fazla 1280 piksel genişlikte, saniyede 25 karede çözülür.
@@ -442,6 +442,22 @@ Gösteri sırasında ekranın altında okul adı, saat ve "Kilidi açmak için b
   - 32 bit Windows için ffmpeg dağıtılmaz. Video gerekiyorsa `ffmpeg.exe` dosyasını `lab-istemci.exe` ile aynı klasöre koyun.
   - ffmpeg yoksa videolar atlanır, resimler yine gösterilir.
 - Dosyalar yönetim bilgisayarında veri klasörünün `medya` alt klasöründe saklanır. Öğrenci bilgisayarlarında `medya-onbellek` klasörüne iner. Sunucuya ulaşılamasa da inmiş dosyalar gösterilmeye devam eder. Listeden silinen dosyalar öğrenci bilgisayarlarından da silinir.
+
+### Kilit ekranı yayın döngüsü
+
+Kilit ekranı medyayı ve duyuruları şu sırayla, sürekli döndürür:
+
+```
+Video 1 → Duyuru 1 → Duyuru 2 → Duyuru 3 → Resim 1 → Duyuru 1 → Duyuru 2 → Duyuru 3 → Video 2 → …
+```
+
+- Videolar sonuna kadar oynatılır; resimler kendi süresince, duyurular kendi gösterim süresince ekranda kalır.
+- Ekrana sığmayan uzun duyuru önce 3 saniye bekler, sonra yavaşça kaydırılır; süre kaydırma bitene kadar uzar.
+- Duyurular beyaz bir kartta, ekran çözünürlüğüne göre ölçeklenerek gösterilir. Biçimli içerik güvenlik için süzülür: betik (JavaScript), dış sayfa, form ve dış adresten resim yüklenmez; resimler duyurunun içine gömülüdür, bu yüzden internet olmadan da görünür.
+- Yalnızca medya varsa medya, yalnızca duyuru varsa duyurular döner. Hiçbiri yoksa bilgi ekranı görünür.
+- Açılamayan ya da bozuk bir dosya atlanır, döngü sürer. Panelde medya ya da duyuru değişince ekran titremeden güncellenir; o an gösterilen öğe silinmediyse yarıda kesilmez.
+- Sıralama: medya **🖼 Medya** penceresinde ▲ ▼, duyurular **📰 Duyurular → Duyurular ve Sıra** sekmesinde ⬆ ⬇ ile değiştirilir.
+- 1.12 öncesi istemciler biçimli duyurunun düz metnini gösterir; mobil uygulama da duyuruları düz metin olarak listeler.
 
 ## Google Drive paylaşımı
 
