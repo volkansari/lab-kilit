@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Kilit – Duyuru Editörü</title>
+<style>
+  :root { --mavi: #123460; --acik: #eef2f8; --cizgi: #d5dbe5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Ubuntu, "DejaVu Sans", sans-serif; background: #e9edf3; color: #1d2330; }
+  header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--cizgi); box-shadow: 0 2px 6px rgba(0,0,0,.06); }
+  .ust { display: flex; align-items: center; gap: 12px; padding: 8px 14px; }
+  .ust h1 { font-size: 16px; margin: 0; color: var(--mavi); white-space: nowrap; }
+  .ust .baslik { flex: 1; color: #555; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .durum { font-size: 13px; color: #666; white-space: nowrap; }
+  .durum.ok { color: #1e8c46; } .durum.hata { color: #b42318; }
+  .arac { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px 8px; }
+  .grup { display: flex; align-items: center; gap: 2px; padding-right: 6px; margin-right: 4px; border-right: 1px solid var(--cizgi); }
+  .grup:last-child { border-right: 0; }
+  button, select { font: inherit; font-size: 14px; }
+  .arac button { min-width: 34px; height: 34px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; color: #222; }
+  .arac button:hover { background: var(--acik); border-color: var(--cizgi); }
+  .arac button.aktif { background: #dbe6f6; border-color: #9fb6d9; }
+  .arac select { height: 34px; border: 1px solid var(--cizgi); border-radius: 6px; background: #fff; padding: 0 6px; }
+  .renk { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: 6px; font-size: 13px; }
+  .renk input { width: 30px; height: 26px; border: 1px solid var(--cizgi); border-radius: 4px; padding: 0; background: #fff; cursor: pointer; }
+  button.kaydet { background: #1e8c46; color: #fff; border: 0; border-radius: 6px; height: 36px; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  button.kaydet:hover { background: #17733a; }
+  main { padding: 24px 12px 80px; }
+  /* Sayfa genişliği kilit ekranının ölçeklediği genişliktir (900 piksel). */
+  #sayfa { width: 900px; max-width: 100%; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  #editor, #kaynak { width: 100%; min-height: 480px; padding: 28px 32px; font-size: 16px; line-height: 1.3; outline: none; }
+  #editor { font-family: Ubuntu, "Segoe UI", "DejaVu Sans", sans-serif; }
+  #editor:empty::before { content: "Duyuru metnini buraya yazın…"; color: #999; }
+  #editor p { margin: 0 0 .45em; }
+  #editor h1, #editor h2, #editor h3, #editor h4, #editor h5, #editor h6 { margin: .5em 0 .35em; line-height: 1.2; }
+  #editor h1 { font-size: 2em; } #editor h2 { font-size: 1.6em; } #editor h3 { font-size: 1.35em; } #editor h4 { font-size: 1.15em; }
+  #editor table { border-collapse: collapse; width: 100%; margin: .4em 0; }
+  #editor td, #editor th { border: 1px solid #999; padding: 6px; min-width: 40px; vertical-align: top; }
+  #editor th { background: #ebebeb; }
+  #editor img { max-width: 100%; height: auto; cursor: pointer; }
+  #editor img.secili { outline: 3px solid #4a90e2; }
+  #editor blockquote { margin: .4em 0; padding-left: 1em; border-left: 4px solid #aaa; font-style: italic; }
+  #editor pre { background: #f0f0f0; padding: 8px; border-radius: 4px; white-space: pre-wrap; }
+  #kaynak { display: none; font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; border: 0; resize: vertical; }
+  .bilgi { width: 900px; max-width: 100%; margin: 8px auto 0; color: #667; font-size: 13px; display: flex; justify-content: space-between; gap: 12px; }
+  #resimBar { display: none; position: fixed; z-index: 9; background: #fff; border: 1px solid var(--cizgi); border-radius: 8px; padding: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 13px; }
+  #resimBar button { border: 1px solid var(--cizgi); background: #fff; border-radius: 5px; padding: 4px 8px; margin: 0 2px; cursor: pointer; }
+  /* Önizleme: kilit ekranındaki görünüm */
+  #onizleme { display: none; position: fixed; inset: 0; z-index: 20; background: var(--mavi); padding: 0; }
+  #onizleme .serit { height: 8vh; display: flex; align-items: center; justify-content: space-between; padding: 0 2vw; color: #fff; font-size: 2.6vh; }
+  #onizleme .kart { position: absolute; left: 2vw; right: 2vw; top: 9vh; bottom: 10vh; background: #fff; border-radius: 1.6vh; padding: 2.5vw; overflow: hidden; }
+  #onizleme .kartbas { color: var(--mavi); font-size: 2.6vh; border-bottom: 1px solid #e1e1e1; padding-bottom: 1vh; margin-bottom: 1.6vh; }
+  #onizleme .icerik { transform-origin: top left; width: 900px; font-family: Ubuntu, "Segoe UI", sans-serif; font-size: 16px; line-height: 1.3; }
+  #onizleme .icerik table { border-collapse: collapse; width: 100%; } #onizleme .icerik td, #onizleme .icerik th { border: 1px solid #999; padding: 6px; }
+  #onizleme .icerik th { background: #ebebeb; } #onizleme .icerik p { margin: 0 0 .45em; } #onizleme .icerik img { max-width: 100%; }
+  #onizleme .alt { position: absolute; bottom: 0; left: 0; right: 0; height: 9vh; display: flex; align-items: center; justify-content: center; }
+  #onizleme .alt span { background: #fff; color: var(--mavi); border-radius: 99px; padding: 1.2vh 4vw; font-weight: 600; font-size: 2vh; }
+  #onizleme .kapat { position: absolute; top: 1.4vh; right: 1.4vw; z-index: 2; background: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  dialog { border: 0; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 18px 20px; }
+  dialog label { display: block; margin: 6px 0; font-size: 14px; }
+  dialog input { font: inherit; padding: 4px 6px; width: 100%; }
+  dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
+  dialog button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--cizgi); background: #fff; cursor: pointer; }
+  dialog button.ana { background: var(--mavi); color: #fff; border: 0; }
+  body.tam header .ust h1 { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="ust">
+    <h1>📰 Duyuru Editörü</h1>
+    <div class="baslik" id="baslik"></div>
+    <span class="durum" id="durum">Yükleniyor…</span>
+    <button class="kaydet" id="kaydet" title="Kaydet ve yönetim paneline aktar (Ctrl+S)">💾 Kaydet</button>
+  </div>
+  <div class="arac" id="arac">
+    <div class="grup">
+      <button data-cmd="undo" title="Geri al (Ctrl+Z)">↶</button>
+      <button data-cmd="redo" title="Yinele (Ctrl+Y)">↷</button>
+    </div>
+    <div class="grup">
+      <select id="bicim" title="Paragraf biçimi">
+        <option value="p">Paragraf</option>
+        <option value="h1">Başlık 1</option>
+        <option value="h2">Başlık 2</option>
+        <option value="h3">Başlık 3</option>
+        <option value="h4">Alt başlık</option>
+        <option value="blockquote">Alıntı</option>
+        <option value="pre">Kod</option>
+      </select>
+      <select id="yazitipi" title="Yazı tipi">
+        <option value="">Yazı tipi</option>
+        <option value="sans-serif">Düz (varsayılan)</option>
+        <option value="serif">Tırnaklı (serif)</option>
+        <option value="monospace">Eş aralıklı</option>
+      </select>
+      <select id="boyut" title="Yazı boyutu">
+        <option value="">Boyut</option>
+        <option value="1">Çok küçük</option>
+        <option value="2">Küçük</option>
+        <option value="3">Normal</option>
+        <option value="4">Büyük</option>
+        <option value="5">Daha büyük</option>
+        <option value="6">Çok büyük</option>
+        <option value="7">Dev</option>
+      </select>
+    </div>
+    <div class="grup">
+      <button data-cmd="bold" title="Kalın (Ctrl+B)"><b>K</b></button>
+      <button data-cmd="italic" title="İtalik (Ctrl+I)"><i>İ</i></button>
+      <button data-cmd="underline" title="Altı çizili (Ctrl+U)"><u>A</u></button>
+      <button data-cmd="strikeThrough" title="Üstü çizili"><s>Ü</s></button>
+      <label class="renk" title="Yazı rengi">A<input type="color" id="yaziRengi" value="#c0392b"></label>
+      <label class="renk" title="Arka plan (vurgu) rengi">▇<input type="color" id="arkaRengi" value="#fff3b0"></label>
+      <button data-cmd="removeFormat" title="Biçimi temizle">⌧</button>
+    </div>
+    <div class="grup">
+      <button data-cmd="justifyLeft" title="Sola hizala">⇤</button>
+      <button data-cmd="justifyCenter" title="Ortala">↔</button>
+      <button data-cmd="justifyRight" title="Sağa hizala">⇥</button>
+      <button data-cmd="justifyFull" title="İki yana yasla">☰</button>
+    </div>
+    <div class="grup">
+      <button data-cmd="insertUnorderedList" title="Madde işaretli liste">• ≡</button>
+      <button data-cmd="insertOrderedList" title="Numaralı liste">1. ≡</button>
+      <button data-cmd="insertHorizontalRule" title="Yatay çizgi">―</button>
+    </div>
+    <div class="grup">
+      <button id="tabloEkle" title="Tablo ekle">▦ Tablo</button>
+      <button id="satirEkle" title="Alta satır ekle">+ Satır</button>
+      <button id="satirSil" title="Satırı sil">− Satır</button>
+      <button id="sutunEkle" title="Sağa sütun ekle">+ Sütun</button>
+      <button id="sutunSil" title="Sütunu sil">− Sütun</button>
+    </div>
+    <div class="grup">
+      <button id="resimEkle" title="Görsel ekle (bilgisayardan)">🖼 Görsel</button>
+      <button id="baglanti" title="Bağlantı ekle">🔗</button>
+      <button data-cmd="unlink" title="Bağlantıyı kaldır">⛓</button>
+    </div>
+    <div class="grup">
+      <button id="kaynakBtn" title="HTML kaynak kodunu görüntüle ve düzenle">&lt;/&gt; Kaynak</button>
+      <button id="onizlemeBtn" title="Kilit ekranındaki görünümün önizlemesi">👁 Önizleme</button>
+      <button id="tamEkran" title="Tam ekran düzenleme">⛶</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="sayfa">
+    <div id="editor" contenteditable="true" spellcheck="true"></div>
+    <textarea id="kaynak" spellcheck="false"></textarea>
+  </div>
+  <div class="bilgi"><span>Sayfa genişliği kilit ekranında tahtanın genişliğine büyütülür. Uzun duyurular ekranda yavaşça kaydırılır.</span><span id="boyutBilgi"></span></div>
+</main>
+<input type="file" id="dosya" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>
+<div id="resimBar">Genişlik:
+  <button data-w="225">%25</button><button data-w="450">%50</button><button data-w="675">%75</button><button data-w="900">%100</button>
+  <button data-hiza="left">⇤</button><button data-hiza="center">↔</button><button data-hiza="right">⇥</button>
+  <button data-sil="1">🗑</button>
+</div>
+<div id="onizleme">
+  <button class="kapat" id="onizlemeKapat">✕ Kapat</button>
+  <div class="serit"><span>Okulunuzun adı</span><span id="onSaat"></span></div>
+  <div class="kart"><div class="kartbas" id="onBaslik"></div><div class="icerik" id="onIcerik"></div></div>
+  <div class="alt"><span>🔒 Kilidi Aç</span></div>
+</div>
+<dialog id="tabloDlg">
+  <form method="dialog">
+    <b>Tablo ekle</b>
+    <label>Satır sayısı <input type="number" id="tSatir" min="1" max="50" value="3"></label>
+    <label>Sütun sayısı <input type="number" id="tSutun" min="1" max="12" value="3"></label>
+    <label><input type="checkbox" id="tBaslik" checked style="width:auto"> İlk satır başlık olsun</label>
+    <menu><button value="iptal">Vazgeç</button><button value="tamam" class="ana">Ekle</button></menu>
+  </form>
+</dialog>
+<dialog id="linkDlg">
+  <form method="dialog">
+    <b>Bağlantı ekle</b>
+    <label>Adres <input type="url" id="linkAdres" placeholder="https://"></label>
+    <menu><button value="iptal">Vazgeç</button><button value="tamam" class="ana">Ekle</button></menu>
+  </form>
+</dialog>
+<script>
+"use strict";
+const ed = document.getElementById("editor");
+const kaynak = document.getElementById("kaynak");
+const durum = document.getElementById("durum");
+let maks = 3 * 1024 * 1024;
+let kayitli = "";
+let kaynakModu = false;
+let seciliResim = null;
+let sonSecim = null;
+
+function durumYaz(metin, tur) { durum.textContent = metin; durum.className = "durum" + (tur ? " " + tur : ""); }
+function icerik() { return kaynakModu ? kaynak.value : ed.innerHTML; }
+function bayt(s) { return new Blob([s]).size; }
+function boyutGoster() {
+  const b = bayt(icerik());
+  document.getElementById("boyutBilgi").textContent = (b / 1024 < 1024 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB") + " / " + (maks / 1048576) + " MB";
+}
+function degisti() { boyutGoster(); if (icerik() !== kayitli) durumYaz("Kaydedilmemiş değişiklik var"); }
+
+try { document.execCommand("styleWithCSS", false, true); document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
+
+fetch("icerik").then(r => r.json()).then(j => {
+  document.getElementById("baslik").textContent = j.title ? "— " + j.title : "";
+  document.getElementById("onBaslik").textContent = "📰  " + (j.title || "Duyuru");
+  ed.innerHTML = j.html || "";
+  kayitli = ed.innerHTML;
+  if (j.max) maks = j.max;
+  boyutGoster();
+  durumYaz("Hazır");
+  ed.focus();
+}).catch(() => durumYaz("Yönetim paneline bağlanılamadı. Paneli açık tutun.", "hata"));
+
+// Seçimi sakla: araç çubuğuna tıklayınca editördeki seçim kaybolmasın.
+document.addEventListener("selectionchange", () => {
+  const s = window.getSelection();
+  if (s.rangeCount && ed.contains(s.anchorNode)) sonSecim = s.getRangeAt(0).cloneRange();
+  durumlariGuncelle();
+});
+function secimiGeriYukle() {
+  ed.focus();
+  if (sonSecim) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(sonSecim); }
+}
+function komut(cmd, deger) {
+  if (kaynakModu) return;
+  secimiGeriYukle();
+  document.execCommand(cmd, false, deger === undefined ? null : deger);
+  degisti();
+  durumlariGuncelle();
+}
+function durumlariGuncelle() {
+  document.querySelectorAll("#arac button[data-cmd]").forEach(b => {
+    let a = false;
+    try { a = ["bold", "italic", "underline", "strikeThrough", "justifyLeft", "justifyCenter", "justifyRight", "justifyFull", "insertUnorderedList", "insertOrderedList"].includes(b.dataset.cmd) && document.queryCommandState(b.dataset.cmd); } catch (e) {}
+    b.classList.toggle("aktif", a);
+  });
+}
+document.querySelectorAll("#arac button[data-cmd]").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("click", () => komut(b.dataset.cmd));
+});
+document.getElementById("bicim").addEventListener("change", e => { komut("formatBlock", "<" + e.target.value + ">"); });
+document.getElementById("yazitipi").addEventListener("change", e => { if (e.target.value) komut("fontName", e.target.value); e.target.value = ""; });
+document.getElementById("boyut").addEventListener("change", e => { if (e.target.value) komut("fontSize", e.target.value); e.target.value = ""; });
+document.getElementById("yaziRengi").addEventListener("input", e => komut("foreColor", e.target.value));
+document.getElementById("arkaRengi").addEventListener("input", e => komut("hiliteColor", e.target.value));
+
+// Tablo
+function hucre() {
+  const s = window.getSelection();
+  let n = s.rangeCount ? s.anchorNode : null;
+  while (n && n !== ed) { if (n.nodeName === "TD" || n.nodeName === "TH") return n; n = n.parentNode; }
+  return null;
+}
+document.getElementById("tabloEkle").addEventListener("click", () => {
+  const dlg = document.getElementById("tabloDlg");
+  dlg.onclose = () => {
+    if (dlg.returnValue !== "tamam") return;
+    const r = Math.min(50, Math.max(1, +document.getElementById("tSatir").value || 3));
+    const c = Math.min(12, Math.max(1, +document.getElementById("tSutun").value || 3));
+    const bas = document.getElementById("tBaslik").checked;
+    let h = '<table border="1" style="width: 100%;">';
+    for (let i = 0; i < r; i++) {
+      h += "<tr>";
+      for (let j = 0; j < c; j++) h += (bas && i === 0) ? "<th>Başlık " + (j + 1) + "</th>" : "<td><br></td>";
+      h += "</tr>";
+    }
+    h += "</table><p><br></p>";
+    komut("insertHTML", h);
+  };
+  dlg.showModal();
+});
+document.getElementById("satirEkle").addEventListener("click", () => {
+  const td = hucre(); if (!td) return durumYaz("Önce tabloda bir hücreye tıklayın.", "hata");
+  const tr = td.parentNode; const yeni = document.createElement("tr");
+  for (let i = 0; i < tr.children.length; i++) { const c = document.createElement("td"); c.innerHTML = "<br>"; yeni.appendChild(c); }
+  tr.after(yeni); degisti();
+});
+document.getElementById("satirSil").addEventListener("click", () => {
+  const td = hucre(); if (!td) return durumYaz("Önce tabloda bir hücreye tıklayın.", "hata");
+  const tr = td.parentNode; const tablo = tr.closest("table");
+  tr.remove(); if (!tablo.querySelector("tr")) tablo.remove(); degisti();
+});
+document.getElementById("sutunEkle").addEventListener("click", () => {
+  const td = hucre(); if (!td) return durumYaz("Önce tabloda bir hücreye tıklayın.", "hata");
+  const i = Array.from(td.parentNode.children).indexOf(td);
+  td.closest("table").querySelectorAll("tr").forEach(tr => {
+    const ref = tr.children[i]; const c = document.createElement(ref && ref.nodeName === "TH" ? "th" : "td"); c.innerHTML = "<br>";
+    if (ref) ref.after(c); else tr.appendChild(c);
+  });
+  degisti();
+});
+document.getElementById("sutunSil").addEventListener("click", () => {
+  const td = hucre(); if (!td) return durumYaz("Önce tabloda bir hücreye tıklayın.", "hata");
+  const i = Array.from(td.parentNode.children).indexOf(td); const tablo = td.closest("table");
+  tablo.querySelectorAll("tr").forEach(tr => { if (tr.children[i]) tr.children[i].remove(); });
+  if (!tablo.querySelector("td,th")) tablo.remove(); degisti();
+});
+
+// Görsel: küçültülüp duyurunun içine gömülür (kilit ekranı internetten resim indirmez).
+function resimGom(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const enFazla = 1200;
+      const k = Math.min(1, enFazla / img.width);
+      const w = Math.round(img.width * k), h = Math.round(img.height * k);
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d"); cx.drawImage(img, 0, 0, w, h);
+      // Saydam PNG/GIF küçükse PNG kalır; diğerleri JPEG'e çevrilir (boyut küçülsün).
+      let url = (file.type === "image/png" || file.type === "image/gif") && file.size < 400 * 1024 ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.85);
+      const gen = Math.min(900, w);
+      komut("insertHTML", '<img src="' + url + '" width="' + gen + '" alt="">');
+    };
+    img.onerror = () => durumYaz("Görsel okunamadı.", "hata");
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+document.getElementById("resimEkle").addEventListener("click", () => document.getElementById("dosya").click());
+document.getElementById("dosya").addEventListener("change", e => { resimGom(e.target.files[0]); e.target.value = ""; });
+ed.addEventListener("paste", e => {
+  const f = Array.from(e.clipboardData ? e.clipboardData.files : []).find(f => f.type.startsWith("image/"));
+  if (f) { e.preventDefault(); resimGom(f); }
+});
+ed.addEventListener("drop", e => {
+  const f = Array.from(e.dataTransfer ? e.dataTransfer.files : []).find(f => f.type.startsWith("image/"));
+  if (f) { e.preventDefault(); resimGom(f); }
+});
+const bar = document.getElementById("resimBar");
+ed.addEventListener("click", e => {
+  if (seciliResim) seciliResim.classList.remove("secili");
+  if (e.target.nodeName === "IMG") {
+    seciliResim = e.target; seciliResim.classList.add("secili");
+    const r = seciliResim.getBoundingClientRect();
+    bar.style.display = "block"; bar.style.left = Math.max(8, r.left) + "px"; bar.style.top = Math.max(8, r.top - 44) + "px";
+  } else { seciliResim = null; bar.style.display = "none"; }
+});
+bar.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !seciliResim) return;
+  if (b.dataset.w) seciliResim.setAttribute("width", b.dataset.w);
+  if (b.dataset.hiza) { const p = seciliResim.closest("p,div,h1,h2,h3,h4,h5,h6") || seciliResim.parentNode; if (p && p !== ed) p.style.textAlign = b.dataset.hiza; else { const np = document.createElement("p"); np.style.textAlign = b.dataset.hiza; seciliResim.before(np); np.appendChild(seciliResim); } }
+  if (b.dataset.sil) { seciliResim.remove(); seciliResim = null; bar.style.display = "none"; }
+  if (seciliResim) seciliResim.classList.remove("secili");
+  bar.style.display = "none"; degisti();
+});
+
+// Bağlantı
+document.getElementById("baglanti").addEventListener("click", () => {
+  const dlg = document.getElementById("linkDlg");
+  dlg.onclose = () => {
+    const a = document.getElementById("linkAdres").value.trim();
+    if (dlg.returnValue === "tamam" && /^(https?:\/\/|mailto:|tel:)/i.test(a)) komut("createLink", a);
+    else if (dlg.returnValue === "tamam") durumYaz("Adres http://, https://, mailto: ya da tel: ile başlamalı.", "hata");
+  };
+  dlg.showModal();
+});
+
+// Kaynak kodu
+function guzellestir(h) { return h.replace(/(<\/(p|h[1-6]|li|tr|table|ul|ol|blockquote|pre|div)>)/g, "$1\n").replace(/(<(table|ul|ol|tr)[^>]*>)/g, "$1\n").replace(/<br>(?!\n)/g, "<br>\n"); }
+document.getElementById("kaynakBtn").addEventListener("click", () => {
+  kaynakModu = !kaynakModu;
+  if (kaynakModu) { kaynak.value = guzellestir(ed.innerHTML); kaynak.style.height = Math.max(480, ed.offsetHeight) + "px"; }
+  else { ed.innerHTML = kaynak.value; }
+  ed.style.display = kaynakModu ? "none" : "block";
+  kaynak.style.display = kaynakModu ? "block" : "none";
+  document.getElementById("kaynakBtn").classList.toggle("aktif", kaynakModu);
+  degisti();
+});
+kaynak.addEventListener("input", degisti);
+ed.addEventListener("input", degisti);
+
+// Önizleme
+function onizlemeOlcekle() {
+  const kart = document.querySelector("#onizleme .kart");
+  const ic = document.getElementById("onIcerik");
+  const k = (kart.clientWidth - 2 * parseFloat(getComputedStyle(kart).paddingLeft)) / 900;
+  ic.style.transform = "scale(" + k + ")";
+}
+document.getElementById("onizlemeBtn").addEventListener("click", () => {
+  document.getElementById("onIcerik").innerHTML = icerik();
+  document.getElementById("onSaat").textContent = new Date().toLocaleTimeString("tr-TR");
+  document.getElementById("onizleme").style.display = "block";
+  onizlemeOlcekle();
+});
+document.getElementById("onizlemeKapat").addEventListener("click", () => { document.getElementById("onizleme").style.display = "none"; });
+window.addEventListener("resize", () => { if (document.getElementById("onizleme").style.display === "block") onizlemeOlcekle(); });
+
+// Tam ekran
+document.getElementById("tamEkran").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+});
+document.addEventListener("fullscreenchange", () => document.body.classList.toggle("tam", !!document.fullscreenElement));
+
+// Kaydet
+function kaydet() {
+  const html = icerik();
+  if (bayt(html) > maks * 1.4) { durumYaz("İçerik çok büyük; görselleri küçültün ya da azaltın.", "hata"); return; }
+  durumYaz("Kaydediliyor…");
+  fetch("kaydet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html }) })
+    .then(r => r.json())
+    .then(j => {
+      if (j.ok) { kayitli = html; durumYaz("✔ Kaydedildi — yönetim paneline aktarıldı. Panelde “Kaydet” ile yayınlayın.", "ok"); }
+      else durumYaz(j.error || "Kaydedilemedi.", "hata");
+    })
+    .catch(() => durumYaz("Yönetim paneline ulaşılamadı. Panel açık mı?", "hata"));
+}
+document.getElementById("kaydet").addEventListener("click", kaydet);
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); kaydet(); }
+  if (e.key === "Escape" && document.getElementById("onizleme").style.display === "block") document.getElementById("onizleme").style.display = "none";
+});
+window.addEventListener("beforeunload", e => { if (icerik() !== kayitli) { e.preventDefault(); e.returnValue = ""; } });
+</script>
+</body>
+</html>

@@ -26,6 +26,7 @@ mod transfer_ui;
 #[cfg(windows)]
 mod tray;
 mod uyandirma;
+mod yayin;
 
 const HELP: &str = "Lab Kilit İstemci
 
