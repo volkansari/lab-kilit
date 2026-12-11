@@ -7,6 +7,8 @@ mod console;
 mod drive;
 mod html_editor;
 mod http;
+mod qr_resim;
+mod tablo;
 mod media;
 mod net;
 mod state;

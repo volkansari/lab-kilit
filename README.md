@@ -340,6 +340,12 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
 3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
 
+**Çok sayıda öğretmen için:**
+
+- **Anahtarlar → 📥 Toplu Ekle (Excel)** sekmesinde öğretmen listesini Excel (`.xlsx`), CSV ya da metin dosyasından okuyun veya listeyi yapıştırın. Ad sütunu başlıktan bulunur ("Adı Soyadı", "Öğretmen" ya da ayrı "Adı" ve "Soyadı" sütunları); başlık yoksa adların yazdığı sütun alınır. Eski `.xls` biçimi okunmaz, Excel'de `.xlsx` ya da CSV olarak kaydedin. Anahtarı zaten olan öğretmenler işaretlenir ve varsayılan olarak atlanır. Seçilen her öğretmen için öğretmen anahtarı oluşturulur.
+- **📦 QR kodlarını ZIP indir:** Toplu eklemeden sonra ya da **Kayıtlı Anahtarlar** listesinden tüm mobil anahtarların QR kodları tek ZIP dosyası olarak indirilir. Her QR kod ayrı bir PNG resmidir ve altında öğretmenin adı yazar. Dosya adları öğretmen adlarıdır; aynı adlar numaralanır (`Ayşe Yılmaz.png`, `Ayşe Yılmaz (2).png`). Yönetici anahtarları istenirse eklenir. Tek bir QR kod da penceresinden **PNG olarak kaydet** ile kaydedilebilir.
+- ⚠ QR kodlar anahtarların kendisidir. ZIP dosyasını yalnızca ilgili öğretmenlerle paylaşın, işiniz bitince silin.
+
 - Kod üretmek için internet gerekmez; telefonun, yönetim bilgisayarının ve öğrenci bilgisayarlarının **saati doğru** olmalıdır (±30 saniye tolerans vardır). İnternet yalnızca aşağıdaki [mobil bulut](#internetten-sınıf-yönetimi-mobil-bulut) özellikleri için kullanılır.
 - Yönetim bilgisayarına bağlı bir öğrenci bilgisayarında kodu yönetim bilgisayarı doğrular. Bağlantı yokken kodu öğrenci bilgisayarındaki Lab Kilit servisi doğrular. Anahtarlar bu servise şifreli olarak gönderilir ve yalnızca servisin okuyabildiği bir klasörde saklanır. Öğrenci hesabı anahtarları okuyamadığı için öğrenciler kod üretemez (bkz. [Lab Kilit servisi](#lab-kilit-servisi-öğrenci-bilgisayarı)).
 - Anahtarı kaybolan bir telefon için **Kayıtlı Anahtarlar** listesinden o anahtarı silin. Kodları yönetim bilgisayarında ve bağlı öğrenci bilgisayarlarında hemen geçersiz olur. O sırada bağlı olmayan bir bilgisayar, silinen anahtarı yönetim bilgisayarına yeniden bağlandığında öğrenir.
