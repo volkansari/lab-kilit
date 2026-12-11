@@ -102,7 +102,7 @@ impl App {
             s.spacing.item_spacing = vec2(8.0, 6.0);
             s.spacing.button_padding = vec2(10.0, 4.0);
         });
-        Self {
+        let mut app = Self {
             selected: BTreeSet::new(),
             group_filter: None,
             keys: Default::default(),
@@ -129,7 +129,16 @@ impl App {
             local_ip: lab_common::net::local_ip().map(|i| i.to_string()).unwrap_or_else(|| "?".into()),
             login: crate::win_login::LoginGate::new(&sh),
             sh,
+        };
+        if let Some(p) = crate::preview() {
+            app.login.open_for_preview();
+            match p.as_str() {
+                "duyuru" | "liste" => app.ann.preview(&app.sh, p == "liste"),
+                "toplu" | "qr" => app.keys.preview(&cc.egui_ctx, &app.sh, p == "qr"),
+                _ => {}
+            }
         }
+        app
     }
 
     fn toast(&mut self, msg: impl Into<String>) {

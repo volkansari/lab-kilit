@@ -159,6 +159,36 @@ impl KeysWin {
         self.refresh_disks();
     }
 
+    /// Geliştirme önizlemesi (ekran görüntüleri): örnek anahtarlar ve toplu ekleme listesi (bkz. [`crate::preview`]).
+    pub fn preview(&mut self, ctx: &egui::Context, sh: &SharedRef, qr: bool) {
+        {
+            let mut s = lock(sh);
+            if s.data.keys.is_empty() {
+                for (i, t) in ["Ayşe Yılmaz", "Mehmet Demir", "Ayşe Yılmaz", "Zeynep Kaya"].iter().enumerate() {
+                    s.data.keys.push(KeyEntry {
+                        id: 100 + i as u64,
+                        teacher: t.to_string(),
+                        kind: KeyKind::Mobile { secret: totp::generate_secret() },
+                        created: Local::now().naive_local(),
+                        admin: false,
+                    });
+                }
+            }
+        }
+        self.open = true;
+        if qr {
+            self.tab = 3;
+            if let Some((t, sec, id, admin)) = mobile_keys(sh).into_iter().next() {
+                self.open_qr(ctx, sh, &t, &sec, id, admin);
+            }
+        } else {
+            self.tab = 1;
+            let names = ["Ali Can", "Mehmet Demir", "Elif Şahin", "İsmail Öztürk", "Gülşen Çelik", "Ali Can", "Hüseyin Ağaoğlu"];
+            self.set_bulk(sh, names.iter().map(|s| s.to_string()).collect());
+            self.msg = Some((true, "7 ad okundu. Listeyi kontrol edip \"Anahtarları Oluştur\"a basın.".into()));
+        }
+    }
+
     fn refresh_disks(&mut self) {
         let disks = sysinfo::Disks::new_with_refreshed_list();
         self.disks = disks
@@ -229,7 +259,7 @@ impl KeysWin {
                     }
                 }
                 ui.add_space(6.0);
-                ui.label("Öğretmen, Lab Kilit Mobil uygulamasında \"Anahtar ekle → QR kodu okut\" ile bu kodu okutur; anahtar telefona kaydedilir.");
+                ui.label("Öğretmen, Lab Kilit Mobil uygulamasında \"Anahtar ekle → QR kodu okut\" ile bu kodu okutur ya da kaydedilen resmi \"QR kod resmi yükle\" ile seçer; anahtar telefona kaydedilir.");
                 ui.add_space(4.0);
                 ui.colored_label(
                     Color32::from_rgb(190, 110, 20),

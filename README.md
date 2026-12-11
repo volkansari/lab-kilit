@@ -17,7 +17,18 @@ Tanıtım sitesi: <https://volkansari.github.io/lab-kilit/>
 <table>
 <tr>
 <td width="50%"><img src="docs/img/yonetim-ana-ekran.png" alt="Yönetim paneli ana ekranı"><br><b>Yönetim paneli:</b> araç çubuğu, toplu işlemler ve canlı ekran önizlemeli bilgisayar kartları. Karta çift tıklayınca uzak masaüstü açılır.</td>
-<td width="50%"><img src="docs/img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı"><br><b>Kilit ekranı:</b> saat, ders durumu, biçimli duyurular ve altta <b>Kilidi Aç</b> düğmesiyle açılan rakam tuş takımı.</td>
+<td width="50%"><img src="docs/img/kilit-ekrani.png" alt="Öğrenci bilgisayarındaki kilit ekranı"><br><b>Kilit ekranı:</b> saat, ders durumu ve ekran çözünürlüğüne göre ölçeklenen biçimli duyurular; altta <b>Kilidi Aç</b> düğmesi.</td>
+</tr>
+<tr>
+<td><img src="docs/img/kilit-ekrani-kilidi-ac.png" alt="Kilidi Aç paneli: noktalı kod, rakam tuş takımı ve tahta QR kodu"><br><b>Kilidi Aç paneli:</b> öğretmen 5 haneli kodu dokunarak ya da klavyeyle girer; sağdaki tahta QR kodu telefonla okutulur.</td>
+<td><img src="docs/img/duyuru-editoru.png" alt="Duyuru ekleme penceresi ve kilit ekranı önizlemesi"><br><b>Biçimli duyurular:</b> görsel editörde hazırlanan duyurunun öğrenci bilgisayarında nasıl görüneceği kaydetmeden önce görülür; her duyurunun kendi gösterim süresi vardır.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/img/duyuru-sirasi.png" alt="Duyurular ve Sıra listesi"><br><b>Duyuru sırası:</b> duyurular ⬆ ⬇ ile sıralanır, süreleri ve yayın durumları görünür; ✏ Düzenle biçimi koruyarak yeniden açar.</td>
+</tr>
+<tr>
+<td><img src="docs/img/toplu-ogretmen-ekleme.png" alt="Excel'den toplu öğretmen ekleme"><br><b>Excel'den toplu ekleme:</b> öğretmen listesi Excel ya da CSV'den okunur; anahtarı olanlar ve listede tekrar edenler işaretlenir.</td>
+<td><img src="docs/img/qr-kod-ogretmen-adi.png" alt="Mobil anahtar QR kodu, altında öğretmenin adı"><br><b>Mobil anahtar QR kodu:</b> altında öğretmenin adı yazar; tüm QR kodlar öğretmen adlarıyla tek ZIP olarak indirilir.</td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/img/uzak-masaustu-drive.jpg" alt="Uzak masaüstü penceresi; Google Drive'dan gelen dosya bildirimi"><br><b>Uzak masaüstü:</b> öğrenci ekranını izleyin, fare ve klavyeyle kontrol edin. Öğretmenin Google Drive'daki sınıf klasörüne yüklediği dosya öğrenci bilgisayarına kendiliğinden iner.</td>
@@ -337,7 +348,7 @@ Panel ilk açılışta bir yönetici şifresi belirlemenizi ister (en az 6 karak
 Öğretmenin telefonuna kurulan Flutter uygulamasıdır (`mobil/` klasörü). Android ve iPhone için derlenir.
 
 1. Yönetim panelinde **Anahtarlar → 📱 Mobil Anahtar** bölümünde öğretmen adını yazıp **Mobil Anahtar Oluştur**'a basın. `ABCD-EFGH-JKLM-NPQR` biçiminde bir anahtar gösterilir.
-2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basıp bu anahtarı bir kez girer.
+2. Öğretmen telefondaki uygulamada **Anahtar ekle**'ye basar ve anahtarı bir kez ekler: panelde gösterilen QR kodu **QR kodu okut** ile kamerayla okutur, panelden indirilip kendisine gönderilen QR kod resmini **QR kod resmi yükle** ile galeriden seçer ya da anahtarı elle yazar.
 3. Uygulama her **30 saniyede değişen 5 haneli kodu** gösterir. Öğrenci bilgisayarının kilit ekranına bu kod yazılınca kilit açılır.
 
 **Çok sayıda öğretmen için:**
@@ -414,7 +425,7 @@ Mobil kodla açılabilen her öğrenci bilgisayarının ve akıllı tahtanın ki
 - **iPhone:** Apple, imzasız uygulamaların kurulmasına izin vermez. IPA'yı Sideloadly veya AltStore gibi bir araçla kendi Apple kimliğinizle imzalayarak kurabilirsiniz. App Store veya TestFlight dağıtımı için Apple Developer hesabı gerekir.
 
 **Web sürümü (kurulum gerektirmez):** https://labkilit.web.app
-- Telefonun tarayıcısında açın, **Anahtar ekle** ile QR kodu okutun ya da anahtarı elle girin. Anahtar telefonun tarayıcısında (localStorage) saklanır; sayfa her açılışta kodları oradan üretir.
+- Telefonun tarayıcısında açın, **Anahtar ekle** ile QR kodu okutun, QR kod resmini yükleyin ya da anahtarı elle girin. (Tarayıcıda resimden okuma için QR okuyucu ilk kullanımda internetten yüklenir.) Anahtar telefonun tarayıcısında (localStorage) saklanır; sayfa her açılışta kodları oradan üretir.
 - Anahtarlar hiçbir sunucuya gönderilmez; site yalnızca uygulama dosyalarını sunar. Kodlar telefonda üretilir. (Mobil bulut kullanılıyorsa Firebase'e yalnızca anahtarla şifrelenmiş komutlar yazılır, anahtarın kendisi gönderilmez.)
 - Tarayıcı menüsünden **Ana ekrana ekle** ile uygulama gibi kullanılabilir. Sayfa bir kez açıldıktan sonra internetsiz de çalışır (QR okutma için kamera izni ve ilk açılışta internet gerekir).
 - Tarayıcı verileri (site verileri/çerezler) silinirse anahtarlar da silinir; yeniden eklenmesi gerekir. iPhone'da Safari, ana ekrana eklenmemiş sitelerin verilerini uzun süre kullanılmazsa silebilir; bu yüzden ana ekrana ekleyin.
