@@ -351,21 +351,22 @@ Panelde açılırsa telefon, öğrenci bilgisayarlarına internet üzerinden kom
 
 1. Yönetim panelinde **⚙ Ayarlar → 📱 Mobil** bölümünde **Mobil bulut köprüsü açık** kutusunu işaretleyin. Panel okul kimliğini üretir ve bilgisayarlara bildirir (bilgisayarların bir kez panele bağlanması gerekir).
 2. **🔑 Anahtarlar → 📱 Mobil Anahtar** bölümünde anahtar oluştururken **Öğretmen** ya da **Yönetici** seçin. Gösterilen QR kodu telefondaki uygulamaya okutun. Daha önce eklenmiş anahtarlar için **QR kodu göster** ile yeni QR kodu okutmak yeterlidir; anahtar okula bağlanır.
-3. Anahtar kartında **Sınıfları kilitle / aç** (öğretmen) ya da **Sınıflar ve yönetim** (yönetici) düğmesi çıkar.
+3. Anahtar kartında **Sınıflarım (kilitle / aç)** (öğretmen) ya da **Sınıflar ve yönetim** (yönetici) düğmesi çıkar.
 
 | | Öğretmen anahtarı | Yönetici anahtarı |
 |---|---|---|
 | 5 haneli kilit açma kodu | ✔ | ✔ |
-| Bir sınıfı / tüm okulu kilitleme ve kilidini açma | ✔ | ✔ |
+| Giriş yaptığı sınıfı kilitleme ve kilidini açma | ✔ | ✔ |
+| Herhangi bir sınıfı / tüm okulu kilitleme ve kilidini açma | | ✔ |
 | Mesaj, zil, kapat / yeniden başlat / oturumu kapat, kapalıları uyandırma | | ✔ |
 | Duyuru, bildirim, kilit ekranı resim / videosu (gruba göre, en fazla 25 MB) | | ✔ |
 | Okul bilgileri, ders saatleri, genel ayarlar, gruplar | | ✔ |
-| Okuttuğu tahtanın sınıfına (isterse başka sınıflara da) dosya gönderme | ✔ | ✔ |
-| Tahta okutmadan, tüm sınıflara dosya gönderme | | ✔ |
+| Giriş yaptığı sınıfa dosya gönderme | ✔ | ✔ |
+| Başka sınıflara ya da tüm sınıflara dosya gönderme | | ✔ |
 | Öğretmen anahtarı ekleme / silme | | ✔ (panel açılınca etkinleşir) |
 | Yönetici anahtarı ekleme / silme | | yalnızca yönetim panelinden |
 
-**Öğretmen ekranı:** sınıflar (gruplar) ve **Tüm bilgisayarlar** kartı listelenir. Her kartta kaç bilgisayarın açık ve kilitli olduğu, bilgisayarların tek tek durumu (kapalı, kilitli, açık ve kimin açtığı) görünür. **Kilitle** / **Kilidi aç** düğmeleri o sınıfın ya da tüm okulun açık bilgisayarlarına uygulanır.
+**Öğretmen ekranı:** yalnızca öğretmenin o gün **giriş yaptığı** sınıflar listelenir. Giriş, sınıftaki bir tahtanın kilidini kendi 5 haneli koduyla açmak ya da tahtanın kilit ekranındaki QR kodu **Tahtayı okut** ile okutmaktır. Sınıf gün boyunca listede kalır (tahta sonradan kilitlense de); ertesi gün liste boşalır. Her kartta kaç bilgisayarın açık ve kilitli olduğu, bilgisayarların tek tek durumu (kapalı, kilitli, açık ve kimin açtığı) görünür. **Kilitle** / **Kilidi aç** düğmeleri o sınıfın açık bilgisayarlarına uygulanır, **Dosya gönder** dosyayı yalnızca o sınıfa gönderir. Sınıfı (grubu) atanmamış tahtalar uzaktan kilitlenemez ve onlara dosya gönderilemez; yönetim panelinden sınıf atanmalıdır. Öğrenci bilgisayarları ve yönetim paneli de öğretmen anahtarından gelen "tüm bilgisayarlar" komutlarını ve birden çok sınıfa dosya gönderimini reddeder (1.13 ve sonrası).
 
 **Yönetici ekranı** (telefondaki uygulamada **Sınıflar ve yönetim**), sekmeler:
 
@@ -384,7 +385,7 @@ Mobil kodla açılabilen her öğrenci bilgisayarının ve akıllı tahtanın ki
 
 - QR kodunda tahtanın adı, sınıfı, IP ve MAC adresi bulunur. Telefon bunları ekranda göstermez; sınıfı dosya gönderirken seçili getirmek için kullanır.
 - Telefondaki her anahtar için kilidi açacak **5 haneli kod** üretilir; kod tahtaya yazılır. Bunun için internet gerekmez.
-- Anahtar okula bağlıysa (mobil bulut) **Dosya gönder** düğmesi çıkar. Okutulan tahtanın sınıfı seçili gelir; öğretmen isterse başka sınıfları da seçer. Yönetici anahtarı **Sınıflar** sekmesindeki **Diğer → Dosya gönder** ile tahta okutmadan bir sınıfa ya da **tüm sınıflara** gönderebilir. Her tür dosya, en fazla 25 MB.
+- Anahtar okula bağlıysa (mobil bulut) **Dosya gönder** düğmesi çıkar. Dosya okutulan tahtanın sınıfına gider; öğretmen anahtarıyla başka sınıf seçilemez. Okutulan tahtanın sınıfı o gün öğretmenin **Sınıflarım** ekranında da görünür. Yönetici anahtarı **Sınıflar** sekmesindeki **Diğer → Dosya gönder** ile tahta okutmadan bir sınıfa ya da **tüm sınıflara** gönderebilir. Her tür dosya, en fazla 25 MB.
 - Dosya telefonda okulun ortak anahtarıyla şifrelenip parçalar hâlinde buluta yüklenir. Seçilen sınıflardaki açık bilgisayarlar birkaç saniyede indirir, özetini doğrular ve **`LabKilit/Drive/<sınıf>`** klasörüne koyar (tüm sınıflara gidenler `Tüm Sınıflar` klasörüne); ekranda "Öğretmenden yeni dosya" bildirimi çıkar. O sırada kapalı olan bilgisayarlar açılınca alır (parçalar bulutta 7 gün kalır). **Yönetim panelinin açık olması gerekmez.**
 - Yönetim paneli açılınca dosyayı sınıfın **Google Drive** klasörüne de koyar ([Google Drive paylaşımı](#google-drive-paylaşımı) kuruluysa; klasörde aynı adlı dosya varsa güncellenir). Böylece dosya Drive'da kalır, sonradan kurulan bilgisayarlara da gider. Drive eşitlemesi dosyayı bilgisayarda aynı yere yazar, iki kopya oluşmaz.
 - QR kodu gizli bilgi içermez; kilidi açmak ve dosya göndermek için telefonda panelden alınmış geçerli bir anahtar gerekir. Panelde silinen anahtarla dosya gönderilemez.

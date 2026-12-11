@@ -1,4 +1,5 @@
-// Mobil bulut ekranları: öğretmen sınıfları kilitler / açar; yönetici ayrıca mesaj, zil, güç ve
+// Mobil bulut ekranları: öğretmen giriş yaptığı (kodunu girdiği ya da QR kodunu okuttuğu) tahtaların
+// sınıflarını kilitler / açar ve o sınıflara dosya gönderir (bkz. giris.dart); yönetici ayrıca mesaj, zil, güç ve
 // uyandırma komutları gönderir, duyuru / bildirim / kilit ekranı medyası ekler, okul bilgilerini,
 // ders saatlerini, ayarları, grupları ve anahtarları düzenler.
 //
@@ -15,6 +16,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'bulut.dart';
 import 'bulut_sifre.dart';
+import 'giris.dart';
 import 'main.dart' show MobileKey;
 import 'tahta.dart' show DosyaGonderPage;
 import 'totp.dart';
@@ -278,6 +280,9 @@ class SiniflarView extends StatefulWidget {
 class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClientMixin {
   List<Bilgisayar>? _pcs;
   String? _error;
+
+  /// Öğretmen anahtarı: bugün giriş yapılan sınıflar (yöneticide kullanılmaz)
+  Set<String> _mine = {};
   Timer? _timer;
 
   @override
@@ -299,9 +304,11 @@ class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClie
   Future<void> _load() async {
     try {
       final v = await widget.okul.computers();
+      final mine = admin ? <String>{} : await teacherGroups(widget.okul.teacher, v);
       if (mounted) {
         setState(() {
           _pcs = v;
+          _mine = mine;
           _error = null;
         });
       }
@@ -372,6 +379,12 @@ class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClie
         icon: const Icon(Icons.lock_open),
         label: const Text('Kilidi aç'),
       ),
+      if (!admin && grup != null)
+        OutlinedButton.icon(
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DosyaGonderPage(okul: widget.okul, grup: grup))),
+          icon: const Icon(Icons.upload_file),
+          label: const Text('Dosya gönder'),
+        ),
       if (admin)
         PopupMenuButton<String>(
           tooltip: 'Diğer',
@@ -447,7 +460,9 @@ class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClie
     }
     final groups = <String, List<Bilgisayar>>{};
     for (final p in pcs) {
-      groups.putIfAbsent(p.grup, () => []).add(p);
+      // Öğretmen yalnızca giriş yaptığı sınıfları görür.
+      if (!admin && !_mine.contains(p.grup.trim())) continue;
+      groups.putIfAbsent(admin ? p.grup : p.grup.trim(), () => []).add(p);
     }
     final names = groups.keys.toList()..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.toLowerCase().compareTo(b.toLowerCase())));
     return RefreshIndicator(
@@ -465,13 +480,28 @@ class _SiniflarViewState extends State<SiniflarView> with AutomaticKeepAliveClie
                 textAlign: TextAlign.center,
               ),
             ),
-          if (pcs.isNotEmpty) _card('Tüm bilgisayarlar', null, pcs, expanded: names.length <= 1),
-          for (final g in names) if (names.length > 1 || g.isNotEmpty) _card(g.isEmpty ? 'Grupsuz' : g, g, groups[g]!),
+          if (!admin && pcs.isNotEmpty && names.isEmpty)
+            const Card(
+              margin: EdgeInsets.all(12),
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Henüz giriş yaptığınız bir sınıf yok.\n\n'
+                  'Sınıftaki tahtanın kilidini kodunuzla açın ya da kilit ekranında "Kilidi Aç" düğmesine basıp '
+                  'açılan QR kodu "Tahtayı okut" ile okutun. O sınıf bugün boyunca burada görünür; kilitleyip '
+                  'açabilir ve o sınıfa dosya gönderebilirsiniz.',
+                ),
+              ),
+            ),
+          if (admin && pcs.isNotEmpty) _card('Tüm bilgisayarlar', null, pcs, expanded: names.length <= 1),
+          for (final g in names)
+            if (!admin || names.length > 1 || g.isNotEmpty) _card(g.isEmpty ? 'Grupsuz' : g, g, groups[g]!, expanded: !admin && names.length == 1),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
               'Komutlar yalnızca açık ve internete bağlı bilgisayarlara ulaşır (birkaç dakika içinde). '
-              'Kapalı bilgisayarlar sonraki açılışta eski komutu uygulamaz.',
+              'Kapalı bilgisayarlar sonraki açılışta eski komutu uygulamaz.'
+              '${admin ? '' : ' Öğretmen anahtarıyla yalnızca bugün kodunuzu girdiğiniz ya da QR kodunu okuttuğunuz tahtaların sınıfları görünür.'}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

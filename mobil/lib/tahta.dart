@@ -1,4 +1,4 @@
-// Tahta QR kodu: öğrenci bilgisayarının / akıllı tahtanın kilit ekranının sağ alt köşesindeki QR kod
+// Tahta QR kodu: öğrenci bilgisayarının / akıllı tahtanın kilit ekranındaki ("Kilidi Aç" paneli) QR kod
 // okutulunca tahtanın adı, IP ve MAC adresi, sınıfı gelir; telefon kilidi açacak 5 haneli kodu
 // gösterir ve (okul bağlantılı anahtarla) o sınıfa dosya gönderir.
 //
@@ -6,8 +6,9 @@
 //
 // Dosya, buluta ortak anahtarla şifreli parçalar hâlinde yüklenir ve "dosya_gonder" değişikliğiyle
 // bildirilir: sınıftaki bilgisayarlar doğrudan indirir (~/LabKilit/Drive/<sınıf>), yönetim paneli
-// açılınca dosyayı sınıfın Google Drive klasörüne de koyar. Öğretmen anahtarı okuttuğu tahtanın
-// sınıfına (isterse başka sınıflara da), yönetici anahtarı tüm sınıflara gönderebilir.
+// açılınca dosyayı sınıfın Google Drive klasörüne de koyar. Öğretmen anahtarı yalnızca giriş yaptığı
+// (okuttuğu ya da kodunu girdiği) tahtanın sınıfına, yönetici anahtarı tüm sınıflara gönderebilir.
+// Okutulan tahta bugünkü girişlere eklenir (giris.dart).
 
 import 'dart:async';
 
@@ -16,6 +17,7 @@ import 'package:flutter/material.dart';
 
 import 'bulut.dart';
 import 'bulut_sifre.dart';
+import 'giris.dart';
 import 'main.dart' show MobileKey;
 import 'totp.dart';
 import 'yonetim.dart' show leaveRevoked, run, toast;
@@ -67,6 +69,9 @@ class _TahtaPageState extends State<TahtaPage> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    // QR okutmak tahtaya giriştir: öğretmen bugün bu sınıfı kilitleyip açabilir, dosya gönderebilir.
+    final t = widget.tahta;
+    Girisler.add(t.kimlik.isNotEmpty ? t.kimlik : 'ad:${t.ad}', t.grup);
   }
 
   @override
@@ -117,6 +122,15 @@ class _TahtaPageState extends State<TahtaPage> {
                 label: Text(widget.tahta.grup.isEmpty ? 'Dosya gönder' : '${widget.tahta.grup} sınıfına dosya gönder'),
               ),
             ),
+            if (!k.yonetici && widget.tahta.grup.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Bu tahtaya sınıf atanmamış. Öğretmen anahtarıyla dosya göndermek ve uzaktan kilitlemek için '
+                  'yönetim panelinde tahtaya sınıf (grup) atanmalı.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
           ],
         ]),
       ),
@@ -152,8 +166,9 @@ class _TahtaPageState extends State<TahtaPage> {
 
 // ---------------------------------------------------------------- Dosya gönderme
 
-/// Sınıflara dosya gönderir. `tahta`: okutulan tahta (sınıfı seçili gelir). Yönetici `okul` ile de
-/// (tahta okutmadan) açabilir; `grup` verilirse o sınıf, verilmezse tüm sınıflar seçili gelir.
+/// Sınıflara dosya gönderir. `tahta`: okutulan tahta (sınıfı seçili gelir). `okul` ile tahta okutmadan
+/// da açılır; `grup` verilirse o sınıf, verilmezse (yalnızca yönetici) tüm sınıflar seçili gelir.
+/// Öğretmen anahtarı yalnızca okuttuğu tahtanın ya da verilen (giriş yaptığı) sınıfa gönderir.
 class DosyaGonderPage extends StatefulWidget {
   const DosyaGonderPage({super.key, this.anahtar, this.okul, this.tahta, this.grup});
   final MobileKey? anahtar;
@@ -171,6 +186,9 @@ class _DosyaGonderPageState extends State<DosyaGonderPage> {
   List<String> _groups = [];
   final Set<String> _selected = {};
   bool _all = false;
+
+  /// Öğretmen: sınıf değiştirilemez
+  bool _locked = false;
   XFile? _file;
   int _size = 0;
   double? _progress;
@@ -189,8 +207,33 @@ class _DosyaGonderPageState extends State<DosyaGonderPage> {
         okul = await Okul.connect(sid: k.okul, no: k.no, secret: k.secret);
       }
       final groups = <String>{};
-      for (final p in await okul.computers()) {
+      final pcs = await okul.computers();
+      for (final p in pcs) {
         if (p.grup.trim().isNotEmpty) groups.add(p.grup.trim());
+      }
+      if (!okul.admin) {
+        // Öğretmen: yalnızca okutulan tahtanın (güncel) sınıfı ya da giriş yapılan sınıf.
+        final t = widget.tahta;
+        var g = (widget.grup ?? '').trim();
+        if (t != null) {
+          final pc = pcs.where((p) => p.id == t.kimlik).firstOrNull;
+          g = (pc?.grup ?? t.grup).trim();
+        } else if (g.isNotEmpty && !(await teacherGroups(okul.teacher, pcs)).contains(g)) {
+          g = '';
+        }
+        if (g.isEmpty) {
+          throw BulutHatasi(t != null
+              ? 'Bu tahtaya sınıf atanmamış. Öğretmen anahtarıyla dosya göndermek için yönetim panelinde tahtaya sınıf (grup) atanmalı.'
+              : 'Öğretmen anahtarıyla yalnızca bugün giriş yaptığınız (kodunuzu girdiğiniz ya da QR kodunu okuttuğunuz) tahtanın sınıfına dosya gönderebilirsiniz.');
+        }
+        if (!mounted) return;
+        setState(() {
+          _okul = okul;
+          _groups = [g];
+          _selected.add(g);
+          _locked = true;
+        });
+        return;
       }
       if (okul.admin) {
         try {
@@ -312,7 +355,7 @@ class _DosyaGonderPageState extends State<DosyaGonderPage> {
                             FilterChip(
                               label: Text(g),
                               selected: _selected.contains(g),
-                              onSelected: busy
+                              onSelected: busy || _locked
                                   ? null
                                   : (v) => setState(() {
                                         if (v) {

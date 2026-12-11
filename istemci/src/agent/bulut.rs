@@ -177,7 +177,7 @@ fn process(me: &AgentRef, sid: &str, tree: &Value, seen: &mut HashSet<String>) {
                 };
                 if !admin && !k.islem.teacher_allowed() {
                     if !applied {
-                        lock(me).log(format!("📱 {teacher}: yönetici olmayan anahtarın değişikliği reddedildi"));
+                        lock(me).log(format!("📱 {teacher}: yönetici olmayan anahtarın değişikliği reddedildi (öğretmen yalnızca tek bir sınıfa dosya gönderir)"));
                     }
                     continue;
                 }
@@ -235,7 +235,7 @@ fn describe(islem: &Islem) -> String {
 fn run_command(me: &AgentRef, teacher: &str, admin: bool, komut: Komut) {
     let mut a = lock(me);
     if !admin && !komut.teacher_allowed() {
-        a.log(format!("📱 {teacher}: öğretmen anahtarı bu komutu gönderemez"));
+        a.log(format!("📱 {teacher}: öğretmen anahtarı bu komutu gönderemez (öğretmen yalnızca tek bir sınıfı kilitler / açar)"));
         return;
     }
     if !komut.targets(&a.cfg.group) {
