@@ -203,8 +203,8 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => const ScanPage<Tahta>(
           parse: parseTahtaUri,
           title: 'Tahtayı okut',
-          help: 'Tahtanın kilit ekranının sağ alt köşesindeki QR kodu çerçeveye alın.',
-          wrong: 'Bu bir Lab Kilit tahta kodu değil. Kilit ekranının sağ alt köşesindeki QR kodu okutun.',
+          help: 'Tahtanın kilit ekranında "Kilidi Aç" düğmesine basın; açılan paneldeki QR kodu çerçeveye alın.',
+          wrong: 'Bu bir Lab Kilit tahta kodu değil. Kilit ekranında "Kilidi Aç" panelindeki QR kodu okutun.',
         ),
       ),
     );
@@ -363,7 +363,7 @@ class CodeCard extends StatelessWidget {
                   child: FilledButton.tonalIcon(
                     onPressed: onCloud,
                     icon: Icon(item.yonetici ? Icons.admin_panel_settings_outlined : Icons.meeting_room_outlined),
-                    label: Text(item.yonetici ? 'Sınıflar ve yönetim' : 'Sınıfları kilitle / aç'),
+                    label: Text(item.yonetici ? 'Sınıflar ve yönetim' : 'Sınıflarım (kilitle / aç)'),
                   ),
                 ),
               ],

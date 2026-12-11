@@ -220,7 +220,7 @@ pub struct Istek {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "tur", rename_all = "snake_case")]
 pub enum Komut {
-    // Öğretmen ve yönetici
+    // Öğretmen (yalnızca tek bir sınıfa) ve yönetici
     Kilitle { grup: Option<String> },
     KilidiAc { grup: Option<String> },
     // Yalnızca yönetici
@@ -232,8 +232,13 @@ pub enum Komut {
 }
 
 impl Komut {
+    /// Öğretmen anahtarının da gönderebildiği komut mu? Öğretmen yalnızca giriş yaptığı tahtanın
+    /// sınıfını kilitler / açar: "tüm bilgisayarlar" ve sınıfsız bilgisayarlar hedeflenemez.
     pub fn teacher_allowed(&self) -> bool {
-        matches!(self, Komut::Kilitle { .. } | Komut::KilidiAc { .. })
+        match self {
+            Komut::Kilitle { grup } | Komut::KilidiAc { grup } => grup.as_deref().is_some_and(|g| !g.trim().is_empty()),
+            _ => false,
+        }
     }
 
     /// Komut bu gruptaki bilgisayara mı?
@@ -292,9 +297,13 @@ pub enum Islem {
 }
 
 impl Islem {
-    /// Öğretmen anahtarının da gönderebildiği değişiklik mi?
+    /// Öğretmen anahtarının da gönderebildiği değişiklik mi? Öğretmen dosyayı yalnızca tek bir sınıfa
+    /// (giriş yaptığı tahtanın sınıfına) gönderebilir.
     pub fn teacher_allowed(&self) -> bool {
-        matches!(self, Islem::DosyaGonder { .. })
+        match self {
+            Islem::DosyaGonder { gruplar, .. } => gruplar.len() == 1 && !gruplar[0].trim().is_empty(),
+            _ => false,
+        }
     }
 
     /// Gönderilen dosyanın diskteki adı (telefonun gönderdiğine güvenilmez).
@@ -689,6 +698,24 @@ mod tests {
         .unwrap();
         assert!(k.islem.teacher_allowed());
         assert!(!Islem::DuyuruSil { no: 1 }.teacher_allowed());
+        // Öğretmen: tek sınıf; tüm sınıflar, birden çok sınıf ya da sınıfsız olmaz.
+        let to = |g: &[&str]| Islem::DosyaGonder {
+            ad: "a".into(),
+            boyut: 1,
+            gruplar: g.iter().map(|s| s.to_string()).collect(),
+            yukleme: String::new(),
+            parca: 1,
+            ozet: String::new(),
+            tahta: None,
+        };
+        assert!(!to(&[]).teacher_allowed());
+        assert!(!to(&["10-A", "11-B"]).teacher_allowed());
+        assert!(!to(&[" "]).teacher_allowed());
+        assert!(Komut::KilidiAc { grup: Some("10-A".into()) }.teacher_allowed());
+        assert!(Komut::Kilitle { grup: Some("10-A".into()) }.teacher_allowed());
+        assert!(!Komut::KilidiAc { grup: None }.teacher_allowed());
+        assert!(!Komut::Kilitle { grup: Some(String::new()) }.teacher_allowed());
+        assert!(!Komut::Zil { grup: Some("10-A".into()) }.teacher_allowed());
         let Islem::DosyaGonder { ad, boyut, gruplar, yukleme, parca, tahta, .. } = k.islem else { panic!() };
         assert_eq!(tahta, None);
         assert!(Islem::check_file(&ad, boyut, &yukleme, parca).is_ok());
