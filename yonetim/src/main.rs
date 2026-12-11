@@ -29,6 +29,17 @@ mod win_transfer;
 
 use eframe::egui;
 
+/// Geliştirme önizlemesi (yalnızca debug derlemede; sürümde derlenmez): `LABKILIT_PANEL_ONIZLEME=duyuru|liste|toplu|qr`.
+/// Ağ başlatılmaz, giriş atlanır ve istenen pencere örnek verilerle açılır. `LABKILIT_DATA` ile boş bir
+/// veri klasörü verilmelidir; örnek veriler oraya yazılır.
+pub fn preview() -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var("LABKILIT_PANEL_ONIZLEME").ok()
+    } else {
+        None
+    }
+}
+
 fn main() {
     let shared = state::Shared::load();
 
@@ -51,9 +62,12 @@ fn main() {
         return;
     }
 
-    net::start(shared.clone());
-    drive::start(shared.clone());
-    bulut::start(shared.clone());
+    // Geliştirme önizlemesinde (ekran görüntüleri) ağ başlatılmaz: okul ağındaki bilgisayarlar bu panele bağlanmasın.
+    if preview().is_none() {
+        net::start(shared.clone());
+        drive::start(shared.clone());
+        bulut::start(shared.clone());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lab Kilit - Yönetim")

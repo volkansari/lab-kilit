@@ -23,6 +23,8 @@ static FONTS: AtomicU8 = AtomicU8::new(0);
 const BOLD: &str = "lk-bold";
 const SERIF: &str = "lk-serif";
 const SERIF_BOLD: &str = "lk-serif-bold";
+/// Sistemin normal yazı tipi: egui'nin yazı tipinde olmayan karakterler (→, ✓, ≤ …) bundan çizilir.
+const FALLBACK: &str = "lk-yedek";
 
 fn font_candidates(kind: &str) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -31,6 +33,7 @@ fn font_candidates(kind: &str) -> Vec<std::path::PathBuf> {
         let dir = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
         let names: &[&str] = match kind {
             BOLD => &["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"],
+            FALLBACK => &["segoeui.ttf", "arial.ttf", "tahoma.ttf"],
             SERIF => &["times.ttf", "georgia.ttf"],
             _ => &["timesbd.ttf", "georgiab.ttf"],
         };
@@ -47,6 +50,14 @@ fn font_candidates(kind: &str) -> Vec<std::path::PathBuf> {
                 "truetype/liberation/LiberationSans-Bold.ttf",
                 "truetype/ubuntu/Ubuntu-B.ttf",
                 "TTF/DejaVuSans-Bold.ttf",
+            ],
+            FALLBACK => &[
+                "truetype/dejavu/DejaVuSans.ttf",
+                "truetype/noto/NotoSans-Regular.ttf",
+                "opentype/noto/NotoSans-Regular.ttf",
+                "truetype/liberation2/LiberationSans-Regular.ttf",
+                "truetype/liberation/LiberationSans-Regular.ttf",
+                "TTF/DejaVuSans.ttf",
             ],
             SERIF => &[
                 "truetype/dejavu/DejaVuSerif.ttf",
@@ -76,9 +87,18 @@ pub fn bold_font_bytes() -> Option<Vec<u8>> {
 }
 
 /// Kalın ve tırnaklı (serif) yazı tiplerini sistemden yükler. egui'nin kendi yazı tipinin kalını
-/// yoktur; bulunamazsa kalın metin normal yazı tipiyle çizilir.
+/// yoktur; bulunamazsa kalın metin normal yazı tipiyle çizilir. Sistemin normal yazı tipi de en sona
+/// yedek olarak eklenir: görünüm değişmez, yalnızca egui'de olmayan karakterler (→ gibi) kutu yerine çizilir.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = egui::FontDefinitions::default();
+    let mut changed = false;
+    if let Some(bytes) = font_candidates(FALLBACK).into_iter().find_map(|p| std::fs::read(p).ok()) {
+        defs.font_data.insert(FALLBACK.to_string(), Arc::new(egui::FontData::from_owned(bytes)));
+        for fam in [FontFamily::Proportional, FontFamily::Monospace] {
+            defs.families.entry(fam).or_default().push(FALLBACK.to_string());
+        }
+        changed = true;
+    }
     let fallback = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let mut flags = 0;
     for (name, flag) in [(BOLD, HAS_BOLD), (SERIF, HAS_SERIF), (SERIF_BOLD, HAS_SERIF_BOLD)] {
@@ -89,7 +109,7 @@ pub fn install_fonts(ctx: &egui::Context) {
         defs.families.insert(FontFamily::Name(name.into()), chain);
         flags |= flag;
     }
-    if flags != 0 {
+    if flags != 0 || changed {
         ctx.set_fonts(defs);
     }
     FONTS.store(flags, Ordering::Relaxed);

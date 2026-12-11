@@ -22,9 +22,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'qr_resim.dart';
 import 'tahta.dart';
 import 'totp.dart';
 import 'yonetim.dart';
@@ -387,6 +389,9 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
   final _secret = TextEditingController();
   String? _error;
 
+  /// QR kod resmi çözülüyor
+  bool _reading = false;
+
   @override
   void dispose() {
     _name.dispose();
@@ -426,6 +431,47 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
     Navigator.pop(context, MobileKey.fromLink(k, name));
   }
 
+  /// QR kod resmini (ör. panelden indirilen, altında öğretmen adı yazan resim) seçip okur.
+  Future<void> _fromImage() async {
+    final XFile? img;
+    try {
+      img = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+    } catch (e) {
+      setState(() => _error = 'Resim seçilemedi: $e');
+      return;
+    }
+    if (img == null || !mounted) return;
+    setState(() {
+      _reading = true;
+      _error = null;
+    });
+    List<String> texts;
+    try {
+      texts = await decodeQrImage(img.path);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _reading = false;
+          _error = '$e';
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _reading = false);
+    for (final t in texts) {
+      final k = parseKeyUri(t);
+      if (k == null) continue;
+      final typed = _name.text.trim();
+      final name = k.name.isNotEmpty ? k.name : (typed.isNotEmpty ? typed : 'Lab Kilit');
+      Navigator.pop(context, MobileKey.fromLink(k, name));
+      return;
+    }
+    setState(() => _error = texts.isEmpty
+        ? 'Resimde QR kod bulunamadı. Yönetim panelinden alınan QR kod resmini seçin; resim net ve kırpılmamış olmalı.'
+        : 'Resimdeki QR kod bir Lab Kilit anahtarı değil.');
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -442,9 +488,21 @@ class _AddKeyDialogState extends State<AddKeyDialog> {
                 label: const Text('QR kodu okut'),
               ),
             ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _reading ? null : _fromImage,
+                icon: _reading
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.image_outlined),
+                label: Text(_reading ? 'Resim okunuyor…' : 'QR kod resmi yükle'),
+              ),
+            ),
             const SizedBox(height: 4),
             Text(
-              'Yönetim paneli: Anahtarlar → Kayıtlı Anahtarlar → QR kodu göster',
+              'Yönetim paneli: Anahtarlar → Kayıtlı Anahtarlar → QR kodu göster. '
+              'Panelden indirilen ya da size gönderilen QR kod resmini de yükleyebilirsiniz.',
               style: Theme.of(context).textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),

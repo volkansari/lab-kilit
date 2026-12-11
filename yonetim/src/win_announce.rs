@@ -108,14 +108,15 @@ fn paint_preview(ui: &mut egui::Ui, rect: Rect, title: &str, blocks: &[Block], b
     p.hline(inner.x_range(), line_y, Stroke::new(1.0_f32, Color32::from_gray(225)));
     let body = Rect::from_min_max(pos2(inner.left(), line_y + head * 0.6), inner.max);
     let th = Theme::for_width(body.width(), 6.0);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
-        egui::ScrollArea::vertical().id_salt(("onizleme", rect.width() as i32)).auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_width(body.width());
-            if blocks.is_empty() {
-                ui.label(RichText::new("Duyuru içeriği boş.").italics().color(Color32::GRAY).size(th.base));
-            }
-            view.show(ui, blocks, &th);
-        });
+    // Alt Ui: ana düzenin imlecini ilerletmez (önizlemenin altındaki satırlar onun üstüne binmesin).
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(Layout::top_down(Align::Min)));
+    child.set_clip_rect(body.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().id_salt(("onizleme", rect.width() as i32)).auto_shrink([false, false]).show(&mut child, |ui| {
+        ui.set_width(body.width());
+        if blocks.is_empty() {
+            ui.label(RichText::new("Duyuru içeriği boş.").italics().color(Color32::GRAY).size(th.base));
+        }
+        view.show(ui, blocks, &th);
     });
     let bottom = Rect::from_min_max(pos2(rect.left(), content.bottom()), rect.max);
     let btn = Rect::from_center_size(bottom.center(), vec2((rect.width() * 0.14).max(50.0), bot_h * 0.62));
@@ -171,6 +172,43 @@ impl AnnWin {
                     paint_preview(ui, rect, &self.title, &blocks, bg, &mut self.view);
                 });
             self.big_preview = big;
+        }
+    }
+
+    /// Geliştirme önizlemesi (ekran görüntüleri): örnek duyurular (bkz. [`crate::preview`]).
+    pub fn preview(&mut self, sh: &SharedRef, list: bool) {
+        let today = Local::now().date_naive();
+        let sample = |id: u64, title: &str, html: &str, seconds: u32, groups: &[&str]| Announcement {
+            id,
+            title: title.into(),
+            summary: String::new(),
+            body: html::to_text(html),
+            start: today.and_hms_opt(8, 0, 0).unwrap_or_default(),
+            end: today + Duration::days(10),
+            groups: groups.iter().map(|g| g.to_string()).collect(),
+            html: html.into(),
+            seconds,
+        };
+        let fuar = r##"<h1 style="text-align:center"><span style="color:#c0392b">Bilim Fuarı</span> Başvuruları Başladı</h1>
+<p style="text-align:center">Projelerinizi <b>20 Aralık</b> Cuma gününe kadar <span style="background-color:#fff3a0">fen bilimleri zümresine</span> teslim edin.</p>
+<ul><li>Takımlar en fazla <b>3 kişi</b> olabilir.</li><li>Poster boyutu <i>70 × 100 cm</i>.</li><li>Sunum süresi <u>5 dakika</u>.</li></ul>
+<table style="border-collapse:collapse" border="1"><tr><th style="background-color:#dbe8f7">Tarih</th><th style="background-color:#dbe8f7">Etkinlik</th></tr><tr><td>20 Aralık</td><td>Son başvuru</td></tr><tr><td>27 Aralık</td><td>Fuar günü (konferans salonu)</td></tr></table>
+<p style="text-align:right"><i>Okul Müdürlüğü</i></p>"##;
+        let mut s = lock(sh);
+        if s.data.announcements.is_empty() {
+            s.data.announcements = vec![
+                sample(1, "Bilim Fuarı", fuar, 20, &[]),
+                sample(2, "Kütüphane Haftası", "<h2>Kütüphane Haftası</h2><p>Okuduğunuz kitabı <b>öneri kutusuna</b> yazın.</p>", 15, &["9-A", "10-B"]),
+                sample(3, "Servis Saatleri", r#"<p>Kış döneminde servisler <span style="color:#1e6eb4"><b>16:10</b></span>'da kalkar.</p>"#, 10, &[]),
+            ];
+        }
+        let first = s.data.announcements[0].clone();
+        drop(s);
+        self.open = true;
+        if list {
+            self.tab = 1;
+        } else {
+            self.load(&first);
         }
     }
 
@@ -279,7 +317,7 @@ impl AnnWin {
             let ui = &mut cols[1];
             ui.label(RichText::new("Duyuru içeriği").color(Color32::from_gray(40)));
             ui.horizontal_wrapped(|ui| {
-                let edit = egui::Button::new(RichText::new("🖋 Görsel Editörde Düzenle").strong().color(Color32::WHITE)).fill(Color32::from_rgb(30, 110, 190));
+                let edit = egui::Button::new(RichText::new("✏ Görsel Editörde Düzenle").strong().color(Color32::WHITE)).fill(Color32::from_rgb(30, 110, 190));
                 if ui.add(edit).on_hover_text("Tarayıcıda biçimli duyuru editörünü açar (başlık, renk, tablo, görsel…).").clicked() {
                     self.open_editor(ui.ctx());
                 }
@@ -423,7 +461,7 @@ impl AnnWin {
                             swap = Some((i, i + 1));
                         }
                     });
-                    let kind = if a.html.is_empty() { "" } else { " 🖋" };
+                    let kind = if a.html.is_empty() { "" } else { " (biçimli)" };
                     ui.label(format!("{}{kind}", a.title)).on_hover_text(lab_common::html::to_text(&a.content_html()));
                     ui.label(a.start.format("%d.%m.%Y %H:%M").to_string());
                     ui.label(a.end.format("%d.%m.%Y").to_string());

@@ -148,6 +148,11 @@ impl LoginGate {
         }
     }
 
+    /// Geliştirme önizlemesi: giriş atlanır (bkz. [`crate::preview`]).
+    pub fn open_for_preview(&mut self) {
+        self.mode = Mode::Open;
+    }
+
     /// Paneli şimdi kilitler (şifre tanımlıysa).
     pub fn lock_now(&mut self, sh: &SharedRef) {
         if !lock(sh).data.admin_password.is_empty() {
