@@ -32,7 +32,7 @@ import 'yonetim.dart';
 void main() => runApp(const LabKilitApp());
 
 /// Sürüm, derlemede `--dart-define=APP_VERSION=x.y.z` ile verilir.
-const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.13.0');
+const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.14.0');
 
 void showAboutPage(BuildContext context) {
   Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AboutPage()));
