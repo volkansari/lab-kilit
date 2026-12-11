@@ -2232,11 +2232,13 @@ dependencies = [
 name = "lab-yonetim"
 version = "1.13.0"
 dependencies = [
+ "ab_glyph",
  "chrono",
  "eframe",
  "egui_extras",
  "image 0.25.10",
  "lab-common",
+ "miniz_oxide 0.8.9",
  "qrcode",
  "rfd",
  "rustls",

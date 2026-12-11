@@ -24,6 +24,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "logg
 rustls-native-certs = "0.8"
 webpki-roots = "1"
 qrcode = { version = "0.15.0", default-features = false }
+# QR resimlerine öğretmen adı yazmak (egui de kullanır) ve Excel (.xlsx) okumak için (png de kullanır)
+ab_glyph = "0.2"
+miniz_oxide = "0.8"
 
 [build-dependencies]
 winresource = "0.1"

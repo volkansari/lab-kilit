@@ -1297,7 +1297,15 @@ class AnahtarlarView extends StatelessWidget {
         title: Text(name),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 240, height: 240, child: QrImageView(data: link, backgroundColor: Colors.white)),
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 240, height: 240, child: QrImageView(data: link, backgroundColor: Colors.white)),
+                // Ekran görüntüsü alınırsa da kimin kodu olduğu görünsün.
+                Text(name, style: const TextStyle(color: Colors.black, fontSize: 16, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+              ]),
+            ),
             const SizedBox(height: 8),
             SelectableText(formatSecret(secret), style: const TextStyle(fontFamily: 'monospace', fontSize: 18, letterSpacing: 2)),
             const SizedBox(height: 8),

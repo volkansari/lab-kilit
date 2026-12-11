@@ -70,6 +70,11 @@ fn font_candidates(kind: &str) -> Vec<std::path::PathBuf> {
     out
 }
 
+/// Sistemdeki kalın yazı tipinin baytları (ör. QR kod resimlerine ad yazmak için).
+pub fn bold_font_bytes() -> Option<Vec<u8>> {
+    font_candidates(BOLD).into_iter().find_map(|p| std::fs::read(p).ok())
+}
+
 /// Kalın ve tırnaklı (serif) yazı tiplerini sistemden yükler. egui'nin kendi yazı tipinin kalını
 /// yoktur; bulunamazsa kalın metin normal yazı tipiyle çizilir.
 pub fn install_fonts(ctx: &egui::Context) {
